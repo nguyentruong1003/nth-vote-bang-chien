@@ -1,0 +1,121 @@
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const STATUSES = ['join', 'late', 'tentative', 'absent'];
+
+/**
+ * Mở (hoặc tạo) cơ sở dữ liệu SQLite và trả về các hàm truy vấn.
+ * Dùng ':memory:' khi chạy test.
+ */
+export function openDb(file = './data/bot.db') {
+  if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  const db = new Database(file);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS events (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id    TEXT    NOT NULL,
+      channel_id  TEXT    NOT NULL,
+      message_id  TEXT,
+      title       TEXT    NOT NULL,
+      note        TEXT,
+      start_ts    INTEGER NOT NULL,
+      closed      INTEGER NOT NULL DEFAULT 0,
+      created_by  TEXT,
+      created_at  INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS votes (
+      event_id  INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      user_id   TEXT    NOT NULL,
+      status    TEXT    NOT NULL,
+      class_key TEXT,
+      name      TEXT    NOT NULL,
+      voted_at  INTEGER NOT NULL,
+      PRIMARY KEY (event_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_events_guild ON events(guild_id, closed, start_ts);
+  `);
+
+  const q = {
+    insertEvent: db.prepare(`
+      INSERT INTO events (guild_id, channel_id, title, note, start_ts, created_by, created_at)
+      VALUES (@guildId, @channelId, @title, @note, @startTs, @createdBy, @createdAt)`),
+    setMessage: db.prepare('UPDATE events SET message_id = ? WHERE id = ?'),
+    getEvent: db.prepare('SELECT * FROM events WHERE id = ?'),
+    updateEvent: db.prepare(`
+      UPDATE events SET
+        title    = COALESCE(@title, title),
+        note     = CASE WHEN @noteSet = 1 THEN @note ELSE note END,
+        start_ts = COALESCE(@startTs, start_ts)
+      WHERE id = @id`),
+    closeEvent: db.prepare('UPDATE events SET closed = 1 WHERE id = ?'),
+    deleteEvent: db.prepare('DELETE FROM events WHERE id = ?'),
+    listAll: db.prepare(
+      'SELECT * FROM events WHERE guild_id = ? ORDER BY closed ASC, start_ts DESC LIMIT ?',
+    ),
+    listOpen: db.prepare(
+      'SELECT * FROM events WHERE guild_id = ? AND closed = 0 ORDER BY start_ts DESC LIMIT ?',
+    ),
+    upsertVote: db.prepare(`
+      INSERT INTO votes (event_id, user_id, status, class_key, name, voted_at)
+      VALUES (@eventId, @userId, @status, @classKey, @name, @votedAt)
+      ON CONFLICT(event_id, user_id) DO UPDATE SET
+        status    = excluded.status,
+        class_key = excluded.class_key,
+        name      = excluded.name,
+        voted_at  = CASE
+          WHEN votes.status <> excluded.status
+            OR IFNULL(votes.class_key, '') <> IFNULL(excluded.class_key, '')
+          THEN excluded.voted_at
+          ELSE votes.voted_at
+        END`),
+    getVotes: db.prepare('SELECT * FROM votes WHERE event_id = ? ORDER BY voted_at ASC, rowid ASC'),
+    getVote: db.prepare('SELECT * FROM votes WHERE event_id = ? AND user_id = ?'),
+  };
+
+  return {
+    raw: db,
+    close: () => db.close(),
+
+    createEvent({ guildId, channelId, title, note = null, startTs, createdBy = null }) {
+      const info = q.insertEvent.run({
+        guildId,
+        channelId,
+        title,
+        note,
+        startTs,
+        createdBy,
+        createdAt: Math.floor(Date.now() / 1000),
+      });
+      return Number(info.lastInsertRowid);
+    },
+    setMessage: (id, messageId) => q.setMessage.run(messageId, id),
+    getEvent: (id) => q.getEvent.get(id),
+
+    /** Chỉ các trường được truyền (khác undefined) mới bị thay đổi. note = null để xóa ghi chú. */
+    updateEvent(id, { title, note, startTs } = {}) {
+      q.updateEvent.run({
+        id,
+        title: title ?? null,
+        noteSet: note === undefined ? 0 : 1,
+        note: note ?? null,
+        startTs: startTs ?? null,
+      });
+    },
+    closeEvent: (id) => q.closeEvent.run(id),
+    deleteEvent: (id) => q.deleteEvent.run(id),
+    listEvents(guildId, { onlyOpen = false, limit = 25 } = {}) {
+      return (onlyOpen ? q.listOpen : q.listAll).all(guildId, limit);
+    },
+
+    upsertVote({ eventId, userId, status, classKey = null, name }) {
+      if (!STATUSES.includes(status)) throw new Error(`Trạng thái không hợp lệ: ${status}`);
+      q.upsertVote.run({ eventId, userId, status, classKey, name, votedAt: Date.now() });
+    },
+    getVotes: (eventId) => q.getVotes.all(eventId),
+    getVote: (eventId, userId) => q.getVote.get(eventId, userId),
+  };
+}
