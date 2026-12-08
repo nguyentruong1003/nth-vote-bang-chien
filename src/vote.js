@@ -3,26 +3,28 @@ import {
   MessageFlags,
   StringSelectMenuBuilder,
 } from 'discord.js';
-import { UNKNOWN } from '../config.js';
+import { CLASSES, POSITIONS, UNKNOWN } from '../config.js';
 import { refreshEventMessage } from './refresh.js';
 import { buildEventMessage } from './render.js';
 import { findClasses, getDisplayName, getRoleIds, parseEmoji } from './roles.js';
 
 const EPHEMERAL = MessageFlags.Ephemeral;
-const ACTIONS = new Set(['join', 'late', 'tentative', 'absent']);
+const ACTIONS = new Set(['join', 'tentative', 'absent']);
 
 const ACTION_TEXT = {
   join: 'Tham gia',
-  late: 'Late',
-  tentative: 'Tentative',
-  absent: 'Absence',
+  tentative: 'Chưa biết',
+  absent: 'Vắng mặt',
 };
 
+const POSITION_NOTE =
+  '✨ *Nguyện vọng của bạn sẽ được đội ngũ Leader trân trọng ghi nhận. Tuy nhiên, tùy theo thế trận thực tế và sự điều phối chung của toàn bang, có thể bạn sẽ được sắp xếp sang một trọng trách khác phù hợp hơn — mong bạn luôn sẵn sàng đồng hành cùng anh em!*';
+
 function parseId(customId) {
-  const [, idStr, action] = customId.split(':');
+  const [, idStr, action, extra] = customId.split(':');
   const id = Number(idStr);
   if (!Number.isInteger(id) || !ACTIONS.has(action)) return null;
-  return { id, action };
+  return { id, action, extra };
 }
 
 function usableEvent(i, db, id) {
@@ -33,7 +35,24 @@ function usableEvent(i, db, id) {
   return { event };
 }
 
-/** Xử lý khi ai đó bấm một trong 4 nút Tham gia / Late / Tentative / Absence. */
+function buildPositionPayload(id, action, classKey) {
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId(`evpos:${id}:${action}:${classKey}`)
+    .setPlaceholder('Chọn vị trí mong muốn')
+    .addOptions(
+      POSITIONS.map((p) => ({
+        label: p.label,
+        value: p.key,
+        emoji: parseEmoji(p.emoji),
+      })),
+    );
+  return {
+    content: `Chọn vị trí mong muốn để đăng ký **${ACTION_TEXT[action]}**:\n${POSITION_NOTE}`,
+    components: [new ActionRowBuilder().addComponents(menu)],
+  };
+}
+
+/** Xử lý khi ai đó bấm một trong 3 nút Tham gia / Chưa biết / Vắng mặt. */
 export async function handleButton(i, db) {
   const parsed = parseId(i.customId);
   if (!parsed) return;
@@ -44,12 +63,25 @@ export async function handleButton(i, db) {
 
   const matches = findClasses(getRoleIds(i.member));
 
-  // Có từ 2 class trở lên: cho người dùng chọn (chỉ liệt kê class họ đang mang).
-  // Riêng Absence thì không cần hỏi, lấy class ưu tiên cao nhất để hiển thị.
-  if (action !== 'absent' && matches.length > 1) {
+  // Chưa biết và Vắng mặt thì không cần hỏi lưu phái hay vị trí, lưu luôn.
+  if (action !== 'join') {
+    const classKey = matches[0]?.key ?? null;
+    db.upsertVote({
+      eventId: id,
+      userId: i.user.id,
+      status: action,
+      classKey,
+      position: null,
+      name: getDisplayName(i),
+    });
+    return i.update(buildEventMessage(db.getEvent(id), db.getVotes(id)));
+  }
+
+  // Có từ 2 class trở lên: hỏi chọn class trước, rồi sang bước chọn vị trí.
+  if (matches.length > 1) {
     const menu = new StringSelectMenuBuilder()
       .setCustomId(`evsel:${id}:${action}`)
-      .setPlaceholder('Chọn class của bạn')
+      .setPlaceholder('Chọn lưu phái của bạn')
       .addOptions(
         matches.map((c) => ({
           label: c.name,
@@ -58,26 +90,17 @@ export async function handleButton(i, db) {
         })),
       );
     return i.reply({
-      content: `Bạn đang mang nhiều class. Chọn class để đăng ký **${ACTION_TEXT[action]}**:`,
+      content: `Bạn đang mang nhiều role lưu phái. Chọn lưu phái bạn muốn đăng ký **${ACTION_TEXT[action]}**:`,
       components: [new ActionRowBuilder().addComponents(menu)],
       flags: EPHEMERAL,
     });
   }
 
-  const classKey = matches[0]?.key ?? (action === 'absent' ? null : UNKNOWN.key);
-  db.upsertVote({
-    eventId: id,
-    userId: i.user.id,
-    status: action,
-    classKey,
-    name: getDisplayName(i),
-  });
-
-  // Trả lời bằng cách cập nhật luôn tin nhắn sự kiện (nhanh, trong giới hạn 3 giây của Discord)
-  return i.update(buildEventMessage(db.getEvent(id), db.getVotes(id)));
+  const classKey = matches[0]?.key ?? UNKNOWN.key;
+  return i.reply({ ...buildPositionPayload(id, action, classKey), flags: EPHEMERAL });
 }
 
-/** Xử lý khi người dùng chọn class trong menu (trường hợp có nhiều class). */
+/** Xử lý khi người dùng chọn class trong menu (trường hợp có nhiều class) -> chuyển sang chọn vị trí. */
 export async function handleSelect(i, db) {
   const parsed = parseId(i.customId);
   if (!parsed) return;
@@ -95,17 +118,45 @@ export async function handleSelect(i, db) {
     });
   }
 
+  return i.update(buildPositionPayload(id, action, chosen));
+}
+
+/** Xử lý khi người dùng chọn vị trí mong muốn -> lưu DB và cập nhật bảng sự kiện. */
+export async function handlePositionSelect(i, db) {
+  const parsed = parseId(i.customId);
+  if (!parsed || !parsed.extra) return;
+  const { id, action, extra: classKey } = parsed;
+
+  const { error } = usableEvent(i, db, id);
+  if (error) return i.update({ content: error, components: [] });
+
+  const posKey = i.values[0];
+  const pos = POSITIONS.find((p) => p.key === posKey);
+  if (!pos) return i.update({ content: '❌ Vị trí không hợp lệ.', components: [] });
+
+  if (classKey !== UNKNOWN.key) {
+    const matches = findClasses(getRoleIds(i.member));
+    if (!matches.some((c) => c.key === classKey)) {
+      return i.update({
+        content: '❌ Role của bạn đã thay đổi, hãy bấm lại nút trên sự kiện.',
+        components: [],
+      });
+    }
+  }
+
   db.upsertVote({
     eventId: id,
     userId: i.user.id,
     status: action,
-    classKey: chosen,
+    classKey,
+    position: pos.key,
     name: getDisplayName(i),
   });
 
-  const cls = matches.find((c) => c.key === chosen);
+  const cls = CLASSES.find((c) => c.key === classKey);
+  const classText = cls ? ` với class ${cls.emoji} **${cls.name}**` : '';
   await i.update({
-    content: `✅ Đã ghi nhận **${ACTION_TEXT[action]}** với class ${cls.emoji} **${cls.name}**.`,
+    content: `✅ Đã ghi nhận **${ACTION_TEXT[action]}**${classText} — vị trí ${pos.emoji} **${pos.label}**.\n${POSITION_NOTE}`,
     components: [],
   });
   await refreshEventMessage(i.client, db, id);

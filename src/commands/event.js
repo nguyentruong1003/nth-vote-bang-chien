@@ -1,14 +1,14 @@
 import {
+  AttachmentBuilder,
   ChannelType,
   InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
 } from 'discord.js';
-import { MANAGER_ROLE_IDS } from '../../config.js';
+import { buildEventCsv, fetchMemberSheet } from '../export.js';
 import { refreshEventMessage } from '../refresh.js';
 import { buildEventMessage } from '../render.js';
-import { getRoleIds } from '../roles.js';
 import { formatEventTime, parseEventTime } from '../time.js';
 
 const EPHEMERAL = MessageFlags.Ephemeral;
@@ -63,19 +63,32 @@ const builder = new SlashCommandBuilder()
   )
   .addSubcommand((s) =>
     s.setName('close').setDescription('Đóng sự kiện (khóa các nút)').addIntegerOption(eventOption),
+  )
+  .addSubcommand((s) =>
+    s
+      .setName('export')
+      .setDescription('Xuất danh sách đăng ký ra file CSV')
+      .addIntegerOption(eventOption),
+  )
+  .addSubcommand((s) =>
+    s
+      .setName('delete')
+      .setDescription('Xóa hoàn toàn sự kiện và dữ liệu vote')
+      .addIntegerOption((o) =>
+        o.setName('event').setDescription('Chọn sự kiện').setAutocomplete(true),
+      )
+      .addBooleanOption((o) =>
+        o.setName('all').setDescription('Xóa toàn bộ sự kiện và đặt lại ID về 1'),
+      ),
   );
 
-// Chưa cấu hình role quản lý thì ẩn lệnh với người không có quyền Manage Server.
-if (MANAGER_ROLE_IDS.length === 0) {
-  builder.setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
-}
+// Chỉ người có quyền Manage Server mới thấy và dùng được lệnh /event.
+builder.setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
 
 export const data = builder;
 
 function canManage(i) {
-  if (i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return true;
-  const roles = getRoleIds(i.member);
-  return MANAGER_ROLE_IDS.some((id) => roles.includes(id));
+  return Boolean(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
 }
 
 export async function execute(i, db) {
@@ -87,6 +100,8 @@ export async function execute(i, db) {
   if (sub === 'create') return create(i, db);
   if (sub === 'edit') return edit(i, db);
   if (sub === 'close') return close(i, db);
+  if (sub === 'export') return exportCsv(i, db);
+  if (sub === 'delete') return remove(i, db);
 }
 
 async function create(i, db) {
@@ -180,6 +195,75 @@ async function close(i, db) {
       ? `🔒 Đã đóng sự kiện **#${event.id}**.`
       : `⚠️ Đã đóng **#${event.id}** nhưng không sửa được tin nhắn (có thể bị xóa hoặc bot thiếu quyền).`,
   );
+}
+
+async function exportCsv(i, db) {
+  const event = findOwnedEvent(i, db);
+  if (!event) return i.reply({ content: '❌ Không tìm thấy sự kiện.', flags: EPHEMERAL });
+
+  await i.deferReply({ flags: EPHEMERAL });
+  const votes = db.getVotes(event.id);
+  const { map, error } = await fetchMemberSheet(process.env.MEMBER_SHEET_URL);
+  const csv = buildEventCsv(votes, map);
+  const joinedCount = votes.filter((v) => v.status === 'join').length;
+  const file = new AttachmentBuilder(Buffer.from(csv, 'utf8'), {
+    name: `su-kien-${event.id}.csv`,
+  });
+
+  const warn = error ? `\n⚠️ Không đọc được Google Sheet (${error}), cột IGN để trống.` : '';
+  return i.editReply({
+    content: `📄 Đã xuất **${joinedCount}** người tham gia của sự kiện **#${event.id}**.${warn}`,
+    files: [file],
+  });
+}
+
+async function remove(i, db) {
+  const deleteAll = i.options.getBoolean('all') ?? false;
+  if (deleteAll) {
+    await i.deferReply({ flags: EPHEMERAL });
+    const events = db.listEvents(i.guildId, { limit: 1000 });
+    for (const ev of events) {
+      if (!ev.message_id) continue;
+      try {
+        const channel = await i.guild.channels.fetch(ev.channel_id);
+        const message = await channel.messages.fetch(ev.message_id);
+        await message.delete();
+      } catch {
+        /* bỏ qua nếu tin nhắn/kênh đã bị xóa hoặc bot thiếu quyền */
+      }
+    }
+    const { deleted, resetId } = db.deleteAllEvents(i.guildId);
+    const idNote = resetId ? ' và đã đặt lại ID về **#1**' : '';
+    return i.editReply(`🗑️ Đã xóa toàn bộ **${deleted}** sự kiện${idNote}.`);
+  }
+
+  const id = i.options.getInteger('event');
+  if (id == null) {
+    return i.reply({
+      content: '❌ Hãy chọn một sự kiện để xóa, hoặc bật `all: True` để xóa tất cả.',
+      flags: EPHEMERAL,
+    });
+  }
+  const event = db.getEvent(id);
+  if (!event || event.guild_id !== i.guildId) {
+    return i.reply({ content: '❌ Không tìm thấy sự kiện.', flags: EPHEMERAL });
+  }
+
+  await i.deferReply({ flags: EPHEMERAL });
+
+  let msgNote = '';
+  if (event.message_id) {
+    try {
+      const channel = await i.guild.channels.fetch(event.channel_id);
+      const message = await channel.messages.fetch(event.message_id);
+      await message.delete();
+    } catch {
+      msgNote = ' (tin nhắn trên Discord đã bị xóa trước đó hoặc bot không xóa được)';
+    }
+  }
+
+  db.deleteEvent(event.id);
+  return i.editReply(`🗑️ Đã xóa hoàn toàn sự kiện **#${event.id}** (**${event.title}**)${msgNote}.`);
 }
 
 /** Gợi ý danh sách sự kiện khi gõ vào ô "event". */

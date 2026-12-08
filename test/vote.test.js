@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { CLASSES } from '../config.js';
 import { data as eventCommand } from '../src/commands/event.js';
 import { openDb } from '../src/db.js';
-import { handleButton, handleSelect } from '../src/vote.js';
+import { handleButton, handlePositionSelect, handleSelect } from '../src/vote.js';
 
 const roleOf = (key) => CLASSES.find((c) => c.key === key).roleId;
 
@@ -36,28 +36,52 @@ function setup() {
   return { db, id };
 }
 
-test('không có role nào khớp -> vào "Chưa xác định"', async () => {
+test('không có role nào khớp -> hiện menu vị trí; chọn xong mới lưu vào "Chưa xác định"', async () => {
   const { db, id } = setup();
-  const i = fakeInteraction({ customId: `ev:${id}:join`, roles: ['role-khong-lien-quan'] });
+  const edits = [];
+  const i = fakeInteraction({ customId: `ev:${id}:join`, roles: ['role-khong-lien-quan'], edits });
   await handleButton(i, db);
+  assert.equal(i.calls[0][0], 'reply');
+  assert.equal(db.getVote(id, 'u1'), undefined);
+
+  const posMenu = i.calls[0][1].components[0].toJSON().components[0];
+  const pickPos = fakeInteraction({
+    customId: posMenu.custom_id,
+    roles: ['role-khong-lien-quan'],
+    values: ['cong-tru'],
+    edits,
+  });
+  await handlePositionSelect(pickPos, db);
   assert.equal(db.getVote(id, 'u1').class_key, 'unknown');
-  assert.equal(i.calls[0][0], 'update');
+  assert.equal(db.getVote(id, 'u1').position, 'cong-tru');
+  assert.equal(edits.length, 1);
 });
 
-test('đúng một role khớp -> lưu luôn class đó, bỏ qua role không liên quan', async () => {
+test('đúng một role khớp -> hiện menu vị trí; chọn xong mới lưu class + vị trí', async () => {
   const { db, id } = setup();
-  const i = fakeInteraction({
-    customId: `ev:${id}:join`,
-    roles: ['x', roleOf('huyet-ha'), 'y'],
-  });
+  const roles = ['x', roleOf('huyet-ha'), 'y'];
+  const edits = [];
+  const i = fakeInteraction({ customId: `ev:${id}:join`, roles, edits });
   await handleButton(i, db);
+  assert.equal(i.calls[0][0], 'reply');
+  assert.equal(db.getVote(id, 'u1'), undefined);
+
+  const posMenu = i.calls[0][1].components[0].toJSON().components[0];
+  const pickPos = fakeInteraction({
+    customId: posMenu.custom_id,
+    roles,
+    values: ['thu'],
+    edits,
+  });
+  await handlePositionSelect(pickPos, db);
   const v = db.getVote(id, 'u1');
   assert.equal(v.class_key, 'huyet-ha');
   assert.equal(v.status, 'join');
+  assert.equal(v.position, 'thu');
   assert.equal(v.name, 'Tester');
 });
 
-test('nhiều role khớp -> hiện menu chọn, chưa lưu; chọn xong mới lưu và sửa tin nhắn sự kiện', async () => {
+test('nhiều role khớp -> chọn class -> chuyển sang chọn vị trí -> lưu và sửa tin nhắn sự kiện', async () => {
   const { db, id } = setup();
   const roles = [roleOf('cuu-linh'), roleOf('thiet-y')];
 
@@ -73,9 +97,16 @@ test('nhiều role khớp -> hiện menu chọn, chưa lưu; chọn xong mới l
   assert.equal(db.getVote(id, 'u1'), undefined);
 
   const edits = [];
-  const pick = fakeInteraction({ customId: menu.custom_id, roles, values: ['cuu-linh'], edits });
-  await handleSelect(pick, db);
+  const pickClass = fakeInteraction({ customId: menu.custom_id, roles, values: ['cuu-linh'], edits });
+  await handleSelect(pickClass, db);
+  assert.equal(db.getVote(id, 'u1'), undefined);
+  assert.equal(pickClass.calls[0][0], 'update');
+
+  const posMenu = pickClass.calls[0][1].components[0].toJSON().components[0];
+  const pickPos = fakeInteraction({ customId: posMenu.custom_id, roles, values: ['tat-ca'], edits });
+  await handlePositionSelect(pickPos, db);
   assert.equal(db.getVote(id, 'u1').class_key, 'cuu-linh');
+  assert.equal(db.getVote(id, 'u1').position, 'tat-ca');
   assert.equal(edits.length, 1, 'tin nhắn sự kiện phải được cập nhật');
 });
 
@@ -90,7 +121,7 @@ test('menu: chọn class mà người dùng không còn mang -> bị từ chối
   assert.equal(db.getVote(id, 'u1'), undefined);
 });
 
-test('Absence: không hỏi menu dù nhiều role, lấy class ưu tiên cao nhất; không role -> null', async () => {
+test('Vắng mặt: không hỏi menu dù nhiều role, lấy class ưu tiên cao nhất; không role -> null', async () => {
   const { db, id } = setup();
   const many = fakeInteraction({
     customId: `ev:${id}:absent`,
@@ -109,8 +140,11 @@ test('Absence: không hỏi menu dù nhiều role, lấy class ưu tiên cao nh�
 test('đổi trạng thái: bản ghi cũ bị thay thế', async () => {
   const { db, id } = setup();
   const roles = [roleOf('toai-mong')];
-  await handleButton(fakeInteraction({ customId: `ev:${id}:join`, roles }), db);
-  await handleButton(fakeInteraction({ customId: `ev:${id}:late`, roles }), db);
+  const p1 = fakeInteraction({ customId: `evpos:${id}:join:toai-mong`, roles, values: ['cong-tru'] });
+  await handlePositionSelect(p1, db);
+  await handleButton(fakeInteraction({ customId: `ev:${id}:tentative`, roles }), db);
+  assert.equal(db.getVote(id, 'u1').status, 'tentative');
+  assert.equal(db.getVote(id, 'u1').position, null);
   await handleButton(fakeInteraction({ customId: `ev:${id}:absent`, roles }), db);
   assert.equal(db.getVotes(id).length, 1);
   assert.equal(db.getVote(id, 'u1').status, 'absent');

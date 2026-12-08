@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { REST, Routes } from 'discord.js';
 import * as eventCommand from './commands/event.js';
+import * as helpCommand from './commands/help.js';
 
 const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = process.env;
 if (!DISCORD_TOKEN || !CLIENT_ID) {
@@ -9,7 +10,7 @@ if (!DISCORD_TOKEN || !CLIENT_ID) {
 }
 
 const rest = new REST({ version: '10' }).setToken(DISCORD_TOKEN);
-const body = [eventCommand.data.toJSON()];
+const body = [eventCommand.data.toJSON(), helpCommand.data.toJSON()];
 
 try {
   if (GUILD_ID) {

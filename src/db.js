@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const STATUSES = ['join', 'late', 'tentative', 'absent'];
+export const STATUSES = ['join', 'tentative', 'absent'];
 
 /**
  * Mở (hoặc tạo) cơ sở dữ liệu SQLite và trả về các hàm truy vấn.
@@ -24,6 +24,7 @@ export function openDb(file = './data/bot.db') {
       note        TEXT,
       start_ts    INTEGER NOT NULL,
       closed      INTEGER NOT NULL DEFAULT 0,
+      closed_at   INTEGER,
       created_by  TEXT,
       created_at  INTEGER NOT NULL
     );
@@ -32,12 +33,22 @@ export function openDb(file = './data/bot.db') {
       user_id   TEXT    NOT NULL,
       status    TEXT    NOT NULL,
       class_key TEXT,
+      position  TEXT,
       name      TEXT    NOT NULL,
       voted_at  INTEGER NOT NULL,
       PRIMARY KEY (event_id, user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_events_guild ON events(guild_id, closed, start_ts);
   `);
+
+  const eventCols = db.prepare('PRAGMA table_info(events)').all().map((c) => c.name);
+  if (!eventCols.includes('closed_at')) {
+    db.exec('ALTER TABLE events ADD COLUMN closed_at INTEGER');
+  }
+  const voteCols = db.prepare('PRAGMA table_info(votes)').all().map((c) => c.name);
+  if (!voteCols.includes('position')) {
+    db.exec('ALTER TABLE votes ADD COLUMN position TEXT');
+  }
 
   const q = {
     insertEvent: db.prepare(`
@@ -51,24 +62,36 @@ export function openDb(file = './data/bot.db') {
         note     = CASE WHEN @noteSet = 1 THEN @note ELSE note END,
         start_ts = COALESCE(@startTs, start_ts)
       WHERE id = @id`),
-    closeEvent: db.prepare('UPDATE events SET closed = 1 WHERE id = ?'),
+    closeEvent: db.prepare('UPDATE events SET closed = 1, closed_at = COALESCE(closed_at, ?) WHERE id = ?'),
     deleteEvent: db.prepare('DELETE FROM events WHERE id = ?'),
+    deleteGuildEvents: db.prepare('DELETE FROM events WHERE guild_id = ?'),
+    countAllEvents: db.prepare('SELECT COUNT(*) AS cnt FROM events'),
+    resetEventSeq: db.prepare("DELETE FROM sqlite_sequence WHERE name = 'events'"),
     listAll: db.prepare(
       'SELECT * FROM events WHERE guild_id = ? ORDER BY closed ASC, start_ts DESC LIMIT ?',
     ),
     listOpen: db.prepare(
       'SELECT * FROM events WHERE guild_id = ? AND closed = 0 ORDER BY start_ts DESC LIMIT ?',
     ),
+    listDueToClose: db.prepare('SELECT * FROM events WHERE closed = 0 AND start_ts <= ?'),
+    listDueToDelete: db.prepare(
+      'SELECT * FROM events WHERE message_id IS NOT NULL AND start_ts + ? <= ?',
+    ),
+    deleteExpiredClosed: db.prepare(
+      'DELETE FROM events WHERE closed = 1 AND COALESCE(closed_at, start_ts) + ? <= ?',
+    ),
     upsertVote: db.prepare(`
-      INSERT INTO votes (event_id, user_id, status, class_key, name, voted_at)
-      VALUES (@eventId, @userId, @status, @classKey, @name, @votedAt)
+      INSERT INTO votes (event_id, user_id, status, class_key, position, name, voted_at)
+      VALUES (@eventId, @userId, @status, @classKey, @position, @name, @votedAt)
       ON CONFLICT(event_id, user_id) DO UPDATE SET
         status    = excluded.status,
         class_key = excluded.class_key,
+        position  = excluded.position,
         name      = excluded.name,
         voted_at  = CASE
           WHEN votes.status <> excluded.status
             OR IFNULL(votes.class_key, '') <> IFNULL(excluded.class_key, '')
+            OR IFNULL(votes.position, '') <> IFNULL(excluded.position, '')
           THEN excluded.voted_at
           ELSE votes.voted_at
         END`),
@@ -105,15 +128,28 @@ export function openDb(file = './data/bot.db') {
         startTs: startTs ?? null,
       });
     },
-    closeEvent: (id) => q.closeEvent.run(id),
+    closeEvent: (id, nowSec = Math.floor(Date.now() / 1000)) => q.closeEvent.run(nowSec, id),
     deleteEvent: (id) => q.deleteEvent.run(id),
+    deleteAllEvents: db.transaction((guildId) => {
+      const info = q.deleteGuildEvents.run(guildId);
+      const { cnt } = q.countAllEvents.get();
+      let resetId = false;
+      if (cnt === 0 && info.changes > 0) {
+        q.resetEventSeq.run();
+        resetId = true;
+      }
+      return { deleted: info.changes, resetId };
+    }),
     listEvents(guildId, { onlyOpen = false, limit = 25 } = {}) {
       return (onlyOpen ? q.listOpen : q.listAll).all(guildId, limit);
     },
+    listDueToClose: (nowSec) => q.listDueToClose.all(nowSec),
+    listDueToDelete: (nowSec, delaySec) => q.listDueToDelete.all(delaySec, nowSec),
+    deleteExpiredClosed: (nowSec, retentionSec) => q.deleteExpiredClosed.run(retentionSec, nowSec).changes,
 
-    upsertVote({ eventId, userId, status, classKey = null, name }) {
+    upsertVote({ eventId, userId, status, classKey = null, position = null, name }) {
       if (!STATUSES.includes(status)) throw new Error(`Trạng thái không hợp lệ: ${status}`);
-      q.upsertVote.run({ eventId, userId, status, classKey, name, votedAt: Date.now() });
+      q.upsertVote.run({ eventId, userId, status, classKey, position, name, votedAt: Date.now() });
     },
     getVotes: (eventId) => q.getVotes.all(eventId),
     getVote: (eventId, userId) => q.getVote.get(eventId, userId),

@@ -5,8 +5,7 @@ import {
   EmbedBuilder,
   escapeMarkdown,
 } from 'discord.js';
-import { CLASSES, GROUPS, TZ_LABEL, UNKNOWN } from '../config.js';
-import { formatClock } from './time.js';
+import { CLASSES, GROUPS, UNKNOWN } from '../config.js';
 
 const COLOR_OPEN = 0xe74c3c;
 const COLOR_CLOSED = 0x7f8c8d;
@@ -44,7 +43,7 @@ function embedSize(json) {
   return n;
 }
 
-function build(event, votes, classes, fieldLimit) {
+function build(event, votes, classes, fieldLimit, { reportChannelId, roleChannelId } = {}) {
   const byKey = new Map(classes.map((c) => [c.key, c]));
   const closed = !!event.closed;
 
@@ -55,7 +54,6 @@ function build(event, votes, classes, fieldLimit) {
   };
 
   const joined = votes.filter((v) => v.status === 'join');
-  const late = votes.filter((v) => v.status === 'late');
   const tentative = votes.filter((v) => v.status === 'tentative');
   const absent = votes.filter((v) => v.status === 'absent');
 
@@ -72,20 +70,22 @@ function build(event, votes, classes, fieldLimit) {
   const groupCount = Object.fromEntries(Object.keys(GROUPS).map((g) => [g, 0]));
   for (const c of classes) groupCount[c.group] += perClass.get(c.key).length;
 
-  const extra = late.length + tentative.length;
+  const spacer = () => ({ name: '\u200b', value: '\u200b', inline: false });
+
   const ts = event.start_ts;
   const fields = [
     {
       name: '📅 Thời gian',
-      value: `<t:${ts}:D>\n<t:${ts}:t>\n**${formatClock(ts)} ${TZ_LABEL}**`,
-      inline: true,
-    },
-    {
-      name: '👥 Tham gia',
-      value: `**${joined.length}**${extra ? ` (+${extra})` : ''}`,
+      value: `<t:${ts}:D>\n<t:${ts}:t>`,
       inline: true,
     },
     { name: '⏳ Còn lại', value: `<t:${ts}:R>`, inline: true },
+    spacer(),
+    {
+      name: `👥 Tham gia (${joined.length})`,
+      value: '\u200b',
+      inline: false,
+    },
   ];
 
   for (const g of ['tank', 'dps', 'healer']) {
@@ -96,7 +96,10 @@ function build(event, votes, classes, fieldLimit) {
     });
   }
 
-  for (const c of classes) {
+  fields.push(spacer());
+
+  classes.forEach((c, idx) => {
+    if (idx > 0 && idx % 3 === 0) fields.push(spacer());
     const list = perClass.get(c.key);
     fields.push({
       name: `${c.emoji} ${c.name} (${list.length})`,
@@ -107,28 +110,49 @@ function build(event, votes, classes, fieldLimit) {
       ),
       inline: true,
     });
-  }
+  });
 
-  const extraField = (name, list, sep) => {
-    if (list.length) {
+  fields.push(spacer());
+
+  const extraField = (name, list, sep, { always = false, withIcon = true } = {}) => {
+    if (always || list.length) {
       fields.push({
         name: `${name} (${list.length})`,
-        value: fit(list.map(label), fieldLimit, sep),
+        value: fit(
+          list.map((v) => (withIcon ? label(v) : cleanName(v.name))),
+          fieldLimit,
+          sep,
+        ),
         inline: false,
       });
     }
   };
-  extraField(`${UNKNOWN.emoji} ${UNKNOWN.name}`, unknown, ', ');
-  extraField('⏰ Late', late, ', ');
-  extraField('⚖️ Tentative', tentative, ', ');
-  extraField('❌ Absence', absent, ', ');
+  extraField(`${UNKNOWN.emoji} ${UNKNOWN.name}`, unknown, ', ', { always: false, withIcon: false });
+  if (unknown.length) fields.push(spacer());
+  extraField('❔ Chưa biết', tentative, ', ', { always: true, withIcon: false });
+  extraField('❌ Vắng mặt', absent, ', ', { always: true, withIcon: false });
+
+  const channelMention = (id, fallback) => (id?.trim() ? `<#${id.trim()}>` : fallback);
+  const roleReminder = `📌 *Vui lòng cập nhật role lưu phái tại ${channelMention(roleChannelId, '#chọn-role')}. Sau khi thay đổi hãy vote lại để bot cập nhật đúng lưu phái cho bạn.*`;
+  fields.push({
+    name: '\u200b',
+    value: roleReminder,
+    inline: false,
+  });
 
   const embed = new EmbedBuilder()
     .setTitle(`${event.title}${closed ? '  🔒 (đã đóng)' : ''}`.slice(0, 256))
     .setColor(closed ? COLOR_CLOSED : COLOR_OPEN)
     .addFields(fields)
     .setFooter({ text: `Sự kiện #${event.id}` });
-  if (event.note) embed.setDescription(event.note.slice(0, 1000));
+  const descParts = [];
+  if (closed) {
+    descParts.push(
+      `🔒 *Thay đổi vui lòng nhắn tin tại ${channelMention(reportChannelId, '#bao-dot-xuat')}.*`,
+    );
+  }
+  if (event.note) descParts.push(event.note.slice(0, 1000));
+  if (descParts.length) embed.setDescription(descParts.join('\n\n'));
 
   const id = event.id;
   const row = new ActionRowBuilder().addComponents(
@@ -139,20 +163,14 @@ function build(event, votes, classes, fieldLimit) {
       .setStyle(ButtonStyle.Success)
       .setDisabled(closed),
     new ButtonBuilder()
-      .setCustomId(`ev:${id}:late`)
-      .setLabel('Late')
-      .setEmoji('⏰')
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(closed),
-    new ButtonBuilder()
       .setCustomId(`ev:${id}:tentative`)
-      .setLabel('Tentative')
-      .setEmoji('⚖️')
+      .setLabel('Chưa biết')
+      .setEmoji('❔')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(closed),
     new ButtonBuilder()
       .setCustomId(`ev:${id}:absent`)
-      .setLabel('Absence')
+      .setLabel('Vắng mặt')
       .setEmoji('❌')
       .setStyle(ButtonStyle.Danger)
       .setDisabled(closed),
@@ -165,12 +183,21 @@ function build(event, votes, classes, fieldLimit) {
  * Dựng nội dung tin nhắn sự kiện (embed + nút) từ dữ liệu trong DB.
  * Nếu embed vượt giới hạn 6000 ký tự của Discord thì thu hẹp dần độ dài mỗi field.
  */
-export function buildEventMessage(event, votes, { classes = CLASSES } = {}) {
+export function buildEventMessage(
+  event,
+  votes,
+  {
+    classes = CLASSES,
+    reportChannelId = process.env.REPORT_CHANNEL_ID,
+    roleChannelId = process.env.ROLE_CHANNEL_ID,
+  } = {},
+) {
+  const opts = { reportChannelId, roleChannelId };
   for (const limit of [1000, 500, 250, 120]) {
-    const msg = build(event, votes, classes, limit);
+    const msg = build(event, votes, classes, limit, opts);
     if (embedSize(msg.embeds[0].toJSON()) <= EMBED_BUDGET) return msg;
   }
-  return build(event, votes, classes, 60);
+  return build(event, votes, classes, 60, opts);
 }
 
 export { embedSize };

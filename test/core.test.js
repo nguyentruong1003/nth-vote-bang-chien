@@ -145,3 +145,28 @@ test('db: listEvents lọc theo server và trạng thái', () => {
   assert.equal(db.listEvents('g1').length, 2);
   assert.deepEqual(db.listEvents('g1', { onlyOpen: true }).map((e) => e.title), ['B']);
 });
+
+test('db: deleteAllEvents xóa sạch và đặt lại ID về 1 khi bảng rỗng', () => {
+  const db = openDb(':memory:');
+  db.createEvent({ guildId: 'g1', channelId: 'c', title: 'A', startTs: 1 });
+  db.createEvent({ guildId: 'g1', channelId: 'c', title: 'B', startTs: 2 });
+  const res = db.deleteAllEvents('g1');
+  assert.deepEqual(res, { deleted: 2, resetId: true });
+  const nextId = db.createEvent({ guildId: 'g1', channelId: 'c', title: 'C', startTs: 3 });
+  assert.equal(nextId, 1);
+});
+
+test('db: deleteExpiredClosed xóa sự kiện đã đóng quá 14 ngày', () => {
+  const db = openDb(':memory:');
+  const oldId = db.createEvent({ guildId: 'g1', channelId: 'c', title: 'Old', startTs: 100 });
+  const newId = db.createEvent({ guildId: 'g1', channelId: 'c', title: 'New', startTs: 100 });
+  const openId = db.createEvent({ guildId: 'g1', channelId: 'c', title: 'Open', startTs: 100 });
+  const retention = 14 * 24 * 60 * 60;
+  db.closeEvent(oldId, 1000);
+  db.closeEvent(newId, 1000 + retention);
+  const purged = db.deleteExpiredClosed(1000 + retention, retention);
+  assert.equal(purged, 1);
+  assert.equal(db.getEvent(oldId), undefined);
+  assert.ok(db.getEvent(newId));
+  assert.ok(db.getEvent(openId));
+});

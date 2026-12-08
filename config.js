@@ -1,5 +1,7 @@
+import 'dotenv/config';
+
 // =====================================================================
-//  CẤU HÌNH BOT  —  đây là file chính bạn cần sửa
+//  CẤU HÌNH BOT  —  ID role được đọc từ file .env
 // =====================================================================
 
 // Múi giờ dùng khi nhập giờ sự kiện bằng lệnh /event (ICT = UTC+7).
@@ -24,23 +26,26 @@ export const GROUPS = {
 //   emoji   : emoji Unicode, hoặc emoji server dạng <:ten:123456789012345678>
 //   group   : 'tank' | 'dps' | 'healer'
 export const CLASSES = [
-  { key: 'to-van', roleId: 'THAY_ID_ROLE_TO_VAN', name: 'Tố Vấn', emoji: '💚', group: 'healer' },
-  { key: 'thiet-y', roleId: 'THAY_ID_ROLE_THIET_Y', name: 'Thiết Y', emoji: '🛡️', group: 'tank' },
-  { key: 'than-tuong', roleId: 'THAY_ID_ROLE_THAN_TUONG', name: 'Thần Tương', emoji: '🎶', group: 'dps' },
-  { key: 'cuu-linh', roleId: 'THAY_ID_ROLE_CUU_LINH', name: 'Cửu Linh', emoji: '🔮', group: 'dps' },
-  { key: 'huyet-ha', roleId: 'THAY_ID_ROLE_HUYET_HA', name: 'Huyết Hà', emoji: '🩸', group: 'dps' },
-  { key: 'toai-mong', roleId: 'THAY_ID_ROLE_TOAI_MONG', name: 'Toái Mộng', emoji: '🌊', group: 'dps' },
-  { key: 'long-ngam', roleId: 'THAY_ID_ROLE_LONG_NGAM', name: 'Long Ngâm', emoji: '🐉', group: 'dps' },
-  { key: 'huyen-co', roleId: 'THAY_ID_ROLE_HUYEN_CO', name: 'Huyền Cơ', emoji: '🪶', group: 'dps' },
+  { key: 'to-van', roleId: process.env.ROLE_TO_VAN?.trim() || 'ROLE_TO_VAN', name: 'Tố Vấn', emoji: process.env.EMOJI_TO_VAN?.trim() || '💚', group: 'healer' },
+  { key: 'thiet-y', roleId: process.env.ROLE_THIET_Y?.trim() || 'ROLE_THIET_Y', name: 'Thiết Y', emoji: process.env.EMOJI_THIET_Y?.trim() || '🛡️', group: 'tank' },
+  { key: 'than-tuong', roleId: process.env.ROLE_THAN_TUONG?.trim() || 'ROLE_THAN_TUONG', name: 'Thần Tương', emoji: process.env.EMOJI_THAN_TUONG?.trim() || '🎶', group: 'dps' },
+  { key: 'cuu-linh', roleId: process.env.ROLE_CUU_LINH?.trim() || 'ROLE_CUU_LINH', name: 'Cửu Linh', emoji: process.env.EMOJI_CUU_LINH?.trim() || '🔮', group: 'dps' },
+  { key: 'huyet-ha', roleId: process.env.ROLE_HUYET_HA?.trim() || 'ROLE_HUYET_HA', name: 'Huyết Hà', emoji: process.env.EMOJI_HUYET_HA?.trim() || '🩸', group: 'dps' },
+  { key: 'toai-mong', roleId: process.env.ROLE_TOAI_MONG?.trim() || 'ROLE_TOAI_MONG', name: 'Toái Mộng', emoji: process.env.EMOJI_TOAI_MONG?.trim() || '🌊', group: 'dps' },
+  { key: 'long-ngam', roleId: process.env.ROLE_LONG_NGAM?.trim() || 'ROLE_LONG_NGAM', name: 'Long Ngâm', emoji: process.env.EMOJI_LONG_NGAM?.trim() || '🐉', group: 'dps' },
+  { key: 'huyen-co', roleId: process.env.ROLE_HUYEN_CO?.trim() || 'ROLE_HUYEN_CO', name: 'Huyền Cơ', emoji: process.env.EMOJI_HUYEN_CO?.trim() || '🪶', group: 'dps' },
 ];
 
 // Người không có role nào ở trên sẽ vào nhóm này (không tính vào Tank/DPS/Healer).
-export const UNKNOWN = { key: 'unknown', name: 'Chưa xác định', emoji: '❔' };
+export const UNKNOWN = { key: 'unknown', name: 'Lưu phái chưa xác định', emoji: '⁉️' };
 
-// Ai được dùng /event create | edit | close?
-//  - Để trống []  : người có quyền "Manage Server".
-//  - Điền ID role : người có quyền "Manage Server" HOẶC mang một trong các role này.
-export const MANAGER_ROLE_IDS = [];
+// Các vị trí mong muốn khi đăng ký tham gia sự kiện.
+export const POSITIONS = [
+  { key: 'cong-tru', label: 'Công trụ', emoji: '🗼' },
+  { key: 'cong-bao-tieu', label: 'Bảo tiêu', emoji: '🚩' },
+  { key: 'thu', label: 'Thủ', emoji: '🛡️' },
+  { key: 'tat-ca', label: 'Tất cả vị trí', emoji: '⚔️' },
+];
 
 // Kiểm tra cấu hình, trả về danh sách vấn đề (mảng rỗng = ổn).
 export function validateConfig(classes = CLASSES) {
