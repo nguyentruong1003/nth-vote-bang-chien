@@ -15,8 +15,8 @@ import {
   TextInputStyle,
 } from 'discord.js';
 import { refreshEventMessage } from '../refresh.js';
-import { buildEventMessage } from '../render.js';
-import { sanitizeSheetTitle, scheduleSheetSync } from '../sheets.js';
+import { buildEventMessage, shouldShowNotVoted } from '../render.js';
+import { fetchMemberMap, sanitizeSheetTitle, scheduleSheetSync } from '../sheets.js';
 import { formatEventTime, nextWeekdayInput, parseEventTime } from '../time.js';
 
 const EPHEMERAL = MessageFlags.Ephemeral;
@@ -328,8 +328,10 @@ export async function handleCreateInteraction(i, db) {
     }
 
     try {
+      const createdEvent = db.getEvent(id);
+      const memberMap = shouldShowNotVoted(createdEvent) ? await fetchMemberMap() : null;
       const target = await i.guild.channels.fetch(draft.channelId);
-      const message = await target.send(buildEventMessage(db.getEvent(id), db.getVotes(id)));
+      const message = await target.send(buildEventMessage(createdEvent, db.getVotes(id), { memberMap }));
       db.setMessage(id, message.id);
       scheduleSheetSync(db, id);
       drafts.delete(key);

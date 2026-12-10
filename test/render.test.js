@@ -129,5 +129,24 @@ test('render: ghi chú rỗng thì không có description; nhắc role ở cuố
     reportChannelId: '999888777666555444',
   }).embeds[0].toJSON();
   assert.ok(closedJson.description.includes('<#999888777666555444>'));
-  assert.ok(closedJson.fields.at(-1).value.includes('Vui lòng cập nhật role phái'));
+  assert.ok(closedJson.fields.at(-1).value.includes('Vui lòng cập nhật role'));
+});
+
+test('render: sự kiện Bang chiến và Scrim hiện danh sách IGN những người chưa vote trước dòng nhắc role', () => {
+  const memberMap = new Map([
+    ['u1', { discordName: 'A', ign: 'IGN_A', className: 'Tố Vấn' }],
+    ['u2', { discordName: 'B', ign: 'IGN_B', className: 'Thiết Y' }],
+    ['u3', { discordName: 'C', ign: 'IGN_C', className: 'Cửu Linh' }],
+  ]);
+  const votes = [{ user_id: 'u1', status: 'join', class_key: 'to-van', name: 'A' }];
+  for (const preset of [
+    { event_type: 'bang-chien', title: 'ĐĂNG KÍ BANG CHIẾN CUỐI TUẦN' },
+    { event_type: 'scrim', title: 'Scrim 60v60 cố định tối thứ 5 hàng tuần' },
+  ]) {
+    const json = buildEventMessage(event(preset), votes, { memberMap }).embeds[0].toJSON();
+    const notVotedField = field(json, 'Những người chưa vote (2)');
+    assert.ok(notVotedField);
+    assert.equal(notVotedField.value, 'IGN_B, IGN_C');
+    assert.equal(json.fields.at(-2).name, 'Những người chưa vote (2)');
+  }
 });

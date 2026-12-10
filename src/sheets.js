@@ -224,6 +224,44 @@ export function resolveSheetTitle(event) {
   return title;
 }
 
+export function hasGoogleSheetConfig() {
+  return Boolean(
+    process.env.GOOGLE_CLIENT_EMAIL?.trim() &&
+      process.env.GOOGLE_PRIVATE_KEY?.trim() &&
+      process.env.GOOGLE_SHEET_URL?.trim(),
+  );
+}
+
+export function hasFreshMemberCache() {
+  const sheetUrl = process.env.GOOGLE_SHEET_URL?.trim();
+  const spreadsheetId = extractSpreadsheetId(sheetUrl);
+  if (!spreadsheetId) return false;
+  const dataTab = sanitizeSheetTitle(process.env.SHEET_DATA, 'Data');
+  const cacheKey = `${spreadsheetId}:${dataTab}`;
+  return cachedMembers.key === cacheKey && Date.now() - cachedMembers.fetchedAt < MEMBER_CACHE_TTL_MS;
+}
+
+/**
+ * Lấy danh sách member từ tab Data trên Google Sheet (có cache 60 giây).
+ */
+export async function fetchMemberMap() {
+  if (!hasGoogleSheetConfig()) return new Map();
+  const spreadsheetId = extractSpreadsheetId(process.env.GOOGLE_SHEET_URL);
+  if (!spreadsheetId) return new Map();
+
+  const dataTab = sanitizeSheetTitle(process.env.SHEET_DATA, 'Data');
+  try {
+    const token = await getAccessToken(
+      process.env.GOOGLE_CLIENT_EMAIL.trim(),
+      process.env.GOOGLE_PRIVATE_KEY.trim(),
+    );
+    return await getMemberMap(token, spreadsheetId, dataTab);
+  } catch (err) {
+    console.warn(`[sheets] Không lấy được danh sách member: ${err.message}`);
+    return cachedMembers.map;
+  }
+}
+
 export async function syncEventToSheet(db, eventId) {
   const clientEmail = process.env.GOOGLE_CLIENT_EMAIL?.trim();
   const privateKey = process.env.GOOGLE_PRIVATE_KEY?.trim();

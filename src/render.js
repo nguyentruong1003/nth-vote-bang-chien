@@ -43,7 +43,23 @@ function embedSize(json) {
   return n;
 }
 
-function build(event, votes, classes, fieldLimit, { reportChannelId, roleChannelId } = {}) {
+export function shouldShowNotVoted(event) {
+  const title = String(event?.title ?? '').trim();
+  return (
+    event?.event_type === 'bang-chien' ||
+    event?.event_type === 'scrim' ||
+    title === 'ĐĂNG KÍ BANG CHIẾN CUỐI TUẦN' ||
+    title === 'Scrim 60v60 cố định tối thứ 5 hàng tuần'
+  );
+}
+
+function build(
+  event,
+  votes,
+  classes,
+  fieldLimit,
+  { reportChannelId, roleChannelId, memberMap } = {},
+) {
   const byKey = new Map(classes.map((c) => [c.key, c]));
   const closed = !!event.closed;
 
@@ -132,6 +148,23 @@ function build(event, votes, classes, fieldLimit, { reportChannelId, roleChannel
   extraField('❔ Chưa biết', tentative, ', ', { always: true, withIcon: false });
   extraField('❌ Vắng mặt', absent, ', ', { always: true, withIcon: false });
 
+  fields.push(spacer());
+
+  if (shouldShowNotVoted(event) && memberMap?.size) {
+    const votedIds = new Set(votes.map((v) => v.user_id));
+    const notVoted = [];
+    for (const [discordId, m] of memberMap.entries()) {
+      if (!votedIds.has(discordId)) {
+        notVoted.push(cleanName(m.ign || m.discordName || discordId));
+      }
+    }
+    fields.push({
+      name: `Những người chưa vote (${notVoted.length})`,
+      value: fit(notVoted, fieldLimit, ', '),
+      inline: false,
+    });
+  }
+
   const channelMention = (id, fallback) => (id?.trim() ? `<#${id.trim()}>` : fallback);
   const roleReminder = `📌 *Vui lòng cập nhật role lưu phái tại ${channelMention(roleChannelId, '#chọn-role')}. Sau khi thay đổi hãy vote lại để bot cập nhật đúng lưu phái cho bạn.*`;
   fields.push({
@@ -190,9 +223,10 @@ export function buildEventMessage(
     classes = CLASSES,
     reportChannelId = process.env.REPORT_CHANNEL_ID,
     roleChannelId = process.env.ROLE_CHANNEL_ID,
+    memberMap = null,
   } = {},
 ) {
-  const opts = { reportChannelId, roleChannelId };
+  const opts = { reportChannelId, roleChannelId, memberMap };
   for (const limit of [1000, 500, 250, 120]) {
     const msg = build(event, votes, classes, limit, opts);
     if (embedSize(msg.embeds[0].toJSON()) <= EMBED_BUDGET) return msg;

@@ -5,9 +5,14 @@ import {
 } from 'discord.js';
 import { CLASSES, POSITIONS, UNKNOWN } from '../config.js';
 import { refreshEventMessage } from './refresh.js';
-import { buildEventMessage } from './render.js';
+import { buildEventMessage, shouldShowNotVoted } from './render.js';
 import { getRoleIds, findClasses, getDisplayName, parseEmoji } from './roles.js';
-import { scheduleSheetSync } from './sheets.js';
+import {
+  fetchMemberMap,
+  hasFreshMemberCache,
+  hasGoogleSheetConfig,
+  scheduleSheetSync,
+} from './sheets.js';
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const ACTIONS = new Set(['join', 'tentative', 'absent']);
@@ -59,13 +64,17 @@ export async function handleButton(i, db) {
   if (!parsed) return;
   const { id, action } = parsed;
 
-  const { error } = usableEvent(i, db, id);
+  const { error, event } = usableEvent(i, db, id);
   if (error) return i.reply({ content: error, flags: EPHEMERAL });
 
   const matches = findClasses(getRoleIds(i.member));
 
   // Chưa biết và Vắng mặt thì không cần hỏi lưu phái hay vị trí, lưu luôn.
   if (action !== 'join') {
+    const needFetch = shouldShowNotVoted(event) && hasGoogleSheetConfig();
+    const shouldDefer = needFetch && !hasFreshMemberCache();
+    if (shouldDefer) await i.deferUpdate();
+
     const classKey = matches[0]?.key ?? null;
     db.upsertVote({
       eventId: id,
@@ -76,7 +85,9 @@ export async function handleButton(i, db) {
       name: getDisplayName(i),
     });
     scheduleSheetSync(db, id);
-    return i.update(buildEventMessage(db.getEvent(id), db.getVotes(id)));
+    const memberMap = needFetch ? await fetchMemberMap() : null;
+    const payload = buildEventMessage(db.getEvent(id), db.getVotes(id), { memberMap });
+    return shouldDefer ? i.editReply(payload) : i.update(payload);
   }
 
   // Có từ 2 class trở lên: hỏi chọn class trước, rồi sang bước chọn vị trí.
