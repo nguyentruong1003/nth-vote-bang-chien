@@ -6,6 +6,7 @@ import {
   escapeMarkdown,
 } from 'discord.js';
 import { CLASSES, GROUPS, UNKNOWN } from '../config.js';
+import { formatEventTime } from './time.js';
 
 const COLOR_OPEN = 0xe74c3c;
 const COLOR_CLOSED = 0x7f8c8d;
@@ -114,8 +115,7 @@ function build(
 
   fields.push(spacer());
 
-  classes.forEach((c, idx) => {
-    if (idx > 0 && idx % 3 === 0) fields.push(spacer());
+  for (const c of classes) {
     const list = perClass.get(c.key);
     fields.push({
       name: `${c.emoji} ${c.name} (${list.length})`,
@@ -126,7 +126,7 @@ function build(
       ),
       inline: true,
     });
-  });
+  }
 
   fields.push(spacer());
 
@@ -177,7 +177,9 @@ function build(
     .setTitle(`${event.title}${closed ? '  🔒 (đã đóng)' : ''}`.slice(0, 256))
     .setColor(closed ? COLOR_CLOSED : COLOR_OPEN)
     .addFields(fields)
-    .setFooter({ text: `Sự kiện #${event.id}` });
+    .setFooter({
+      text: `#${event.id} · ${event.title} · ${formatEventTime(event.start_ts)}`.slice(0, 2048),
+    });
   const descParts = [];
   if (closed) {
     descParts.push(

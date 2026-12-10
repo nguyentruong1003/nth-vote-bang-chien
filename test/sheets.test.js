@@ -22,7 +22,7 @@ test('sanitizeSheetTitle & resolveSheetTitle: không bao giờ ghi đè lên tab
   assert.equal(resolveSheetTitle({ id: 9, title: 'Data', sheet_name: 'Data' }), '#9 Data');
 });
 
-test('parseMemberRows: đọc từ vùng A5:E (IGN, lưu phái, Discord ID)', () => {
+test('parseMemberRows: đọc từ vùng A4:E (IGN, lưu phái, Discord ID)', () => {
   const rows = [
     ['1', 'UserA', 'IngameA', 'Tố Vấn', '111'],
     ['2', 'User, B', 'IngameB', 'Thiết Y', '222'],

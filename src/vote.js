@@ -52,8 +52,10 @@ function buildPositionPayload(id, action, classKey) {
         emoji: parseEmoji(p.emoji),
       })),
     );
+  const cls = CLASSES.find((c) => c.key === classKey);
+  const classText = cls ? ` với lưu phái ${cls.emoji} **${cls.name}**` : ` (**${UNKNOWN.name}**)`;
   return {
-    content: `Chọn vị trí mong muốn để đăng ký **${ACTION_TEXT[action]}**:\n${POSITION_NOTE}`,
+    content: `Chọn vị trí mong muốn để đăng ký **${ACTION_TEXT[action]}**${classText}:\n${POSITION_NOTE}`,
     components: [new ActionRowBuilder().addComponents(menu)],
   };
 }

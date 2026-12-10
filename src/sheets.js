@@ -32,7 +32,7 @@ export function sanitizeSheetTitle(name, fallback = 'Su kien') {
 }
 
 /**
- * Parse mảng các dòng từ sheet Data (bắt đầu từ row 5, tức range A5:E):
+ * Parse mảng các dòng từ sheet Data (bắt đầu từ row 4, tức range A4:E):
  * Cột A: STT | B: Tên Discord | C: Tên Ingame | D: Lưu phái | E: Discord ID
  */
 export function parseMemberRows(rows) {
@@ -179,7 +179,7 @@ async function getMemberMap(token, spreadsheetId, dataTab) {
   }
 
   try {
-    const range = encodeURIComponent(`'${dataTab}'!A5:E`);
+    const range = encodeURIComponent(`'${dataTab}'!A4:E`);
     const data = await sheetsApi(token, `/${spreadsheetId}/values/${range}`);
     const map = parseMemberRows(data.values);
     cachedMembers = { key: cacheKey, map, fetchedAt: Date.now() };
