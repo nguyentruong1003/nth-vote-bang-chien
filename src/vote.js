@@ -6,7 +6,8 @@ import {
 import { CLASSES, POSITIONS, UNKNOWN } from '../config.js';
 import { refreshEventMessage } from './refresh.js';
 import { buildEventMessage } from './render.js';
-import { findClasses, getDisplayName, getRoleIds, parseEmoji } from './roles.js';
+import { getRoleIds, findClasses, getDisplayName, parseEmoji } from './roles.js';
+import { scheduleSheetSync } from './sheets.js';
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const ACTIONS = new Set(['join', 'tentative', 'absent']);
@@ -74,6 +75,7 @@ export async function handleButton(i, db) {
       position: null,
       name: getDisplayName(i),
     });
+    scheduleSheetSync(db, id);
     return i.update(buildEventMessage(db.getEvent(id), db.getVotes(id)));
   }
 
@@ -152,6 +154,7 @@ export async function handlePositionSelect(i, db) {
     position: pos.key,
     name: getDisplayName(i),
   });
+  scheduleSheetSync(db, id);
 
   const cls = CLASSES.find((c) => c.key === classKey);
   const classText = cls ? ` với class ${cls.emoji} **${cls.name}**` : '';

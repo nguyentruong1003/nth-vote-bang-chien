@@ -25,6 +25,8 @@ export function openDb(file = './data/bot.db') {
       start_ts    INTEGER NOT NULL,
       closed      INTEGER NOT NULL DEFAULT 0,
       closed_at   INTEGER,
+      event_type  TEXT,
+      sheet_name  TEXT,
       created_by  TEXT,
       created_at  INTEGER NOT NULL
     );
@@ -45,6 +47,12 @@ export function openDb(file = './data/bot.db') {
   if (!eventCols.includes('closed_at')) {
     db.exec('ALTER TABLE events ADD COLUMN closed_at INTEGER');
   }
+  if (!eventCols.includes('event_type')) {
+    db.exec('ALTER TABLE events ADD COLUMN event_type TEXT');
+  }
+  if (!eventCols.includes('sheet_name')) {
+    db.exec('ALTER TABLE events ADD COLUMN sheet_name TEXT');
+  }
   const voteCols = db.prepare('PRAGMA table_info(votes)').all().map((c) => c.name);
   if (!voteCols.includes('position')) {
     db.exec('ALTER TABLE votes ADD COLUMN position TEXT');
@@ -52,9 +60,10 @@ export function openDb(file = './data/bot.db') {
 
   const q = {
     insertEvent: db.prepare(`
-      INSERT INTO events (guild_id, channel_id, title, note, start_ts, created_by, created_at)
-      VALUES (@guildId, @channelId, @title, @note, @startTs, @createdBy, @createdAt)`),
+      INSERT INTO events (guild_id, channel_id, title, note, start_ts, event_type, sheet_name, created_by, created_at)
+      VALUES (@guildId, @channelId, @title, @note, @startTs, @eventType, @sheetName, @createdBy, @createdAt)`),
     setMessage: db.prepare('UPDATE events SET message_id = ? WHERE id = ?'),
+    setSheetName: db.prepare('UPDATE events SET sheet_name = ? WHERE id = ?'),
     getEvent: db.prepare('SELECT * FROM events WHERE id = ?'),
     updateEvent: db.prepare(`
       UPDATE events SET
@@ -103,19 +112,31 @@ export function openDb(file = './data/bot.db') {
     raw: db,
     close: () => db.close(),
 
-    createEvent({ guildId, channelId, title, note = null, startTs, createdBy = null }) {
+    createEvent({
+      guildId,
+      channelId,
+      title,
+      note = null,
+      startTs,
+      eventType = 'custom',
+      sheetName = null,
+      createdBy = null,
+    }) {
       const info = q.insertEvent.run({
         guildId,
         channelId,
         title,
         note,
         startTs,
+        eventType,
+        sheetName,
         createdBy,
         createdAt: Math.floor(Date.now() / 1000),
       });
       return Number(info.lastInsertRowid);
     },
     setMessage: (id, messageId) => q.setMessage.run(messageId, id),
+    setSheetName: (id, sheetName) => q.setSheetName.run(sheetName, id),
     getEvent: (id) => q.getEvent.get(id),
 
     /** Chỉ các trường được truyền (khác undefined) mới bị thay đổi. note = null để xóa ghi chú. */

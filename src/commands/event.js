@@ -1,6 +1,5 @@
 import {
   ActionRowBuilder,
-  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   ChannelSelectMenuBuilder,
@@ -15,9 +14,9 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from 'discord.js';
-import { buildEventCsv, fetchMemberSheet } from '../export.js';
 import { refreshEventMessage } from '../refresh.js';
 import { buildEventMessage } from '../render.js';
+import { sanitizeSheetTitle, scheduleSheetSync } from '../sheets.js';
 import { formatEventTime, nextWeekdayInput, parseEventTime } from '../time.js';
 
 const EPHEMERAL = MessageFlags.Ephemeral;
@@ -52,12 +51,6 @@ const builder = new SlashCommandBuilder()
   )
   .addSubcommand((s) =>
     s
-      .setName('export')
-      .setDescription('Xuất danh sách đăng ký ra file CSV')
-      .addIntegerOption(eventOption),
-  )
-  .addSubcommand((s) =>
-    s
       .setName('delete')
       .setDescription('Xóa hoàn toàn sự kiện và dữ liệu vote')
       .addIntegerOption((o) =>
@@ -86,7 +79,6 @@ export async function execute(i, db) {
   if (sub === 'create') return create(i, db);
   if (sub === 'edit') return edit(i, db);
   if (sub === 'close') return close(i, db);
-  if (sub === 'export') return exportCsv(i, db);
   if (sub === 'delete') return remove(i, db);
 }
 
@@ -227,10 +219,11 @@ export async function handleCreateInteraction(i, db) {
   const key = draftKey(i);
 
   if (i.isStringSelectMenu() && i.customId === 'evc:type') {
-    const preset = EVENT_PRESETS[i.values[0]];
+    const eventType = i.values[0];
+    const preset = EVENT_PRESETS[eventType];
     if (!preset) return;
     const defaults = preset.defaults();
-    drafts.set(key, { ...defaults, channelId: i.channelId });
+    drafts.set(key, { ...defaults, eventType, channelId: i.channelId });
     return i.showModal(buildCreateModal(defaults));
   }
 
@@ -251,10 +244,11 @@ export async function handleCreateInteraction(i, db) {
     const timeStr = i.fields.getTextInputValue('time').trim();
     const note = i.fields.getTextInputValue('note').trim() || null;
     const channelId = prev?.channelId ?? i.channelId;
+    const eventType = prev?.eventType ?? 'custom';
 
     const startTs = parseEventTime(timeStr);
     if (startTs == null) {
-      drafts.set(key, { title, timeStr, note: note ?? '', channelId });
+      drafts.set(key, { title, timeStr, note: note ?? '', eventType, channelId });
       const retryRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId('evc:edit')
@@ -277,7 +271,7 @@ export async function handleCreateInteraction(i, db) {
         : i.reply({ ...errPayload, flags: EPHEMERAL });
     }
 
-    const draft = { title, timeStr, note, startTs, channelId };
+    const draft = { title, timeStr, note, startTs, eventType, channelId };
     drafts.set(key, draft);
     const payload = buildPreviewPayload(draft);
     return i.isFromMessage() ? i.update(payload) : i.reply({ ...payload, flags: EPHEMERAL });
@@ -312,19 +306,32 @@ export async function handleCreateInteraction(i, db) {
     }
 
     await i.deferUpdate();
+    let sheetName = null;
+    if (draft.eventType === 'bang-chien') {
+      sheetName = sanitizeSheetTitle(process.env.SHEET_BANG_CHIEN, 'Bang Chiến');
+    } else if (draft.eventType === 'scrim') {
+      sheetName = sanitizeSheetTitle(process.env.SHEET_SCRIM, 'Scrim 60v60');
+    }
+
     const id = db.createEvent({
       guildId: i.guildId,
       channelId: draft.channelId,
       title: draft.title,
       note: draft.note || null,
       startTs: draft.startTs,
+      eventType: draft.eventType ?? 'custom',
+      sheetName,
       createdBy: i.user.id,
     });
+    if (!sheetName) {
+      db.setSheetName(id, sanitizeSheetTitle(`#${id} ${draft.title}`));
+    }
 
     try {
       const target = await i.guild.channels.fetch(draft.channelId);
       const message = await target.send(buildEventMessage(db.getEvent(id), db.getVotes(id)));
       db.setMessage(id, message.id);
+      scheduleSheetSync(db, id);
       drafts.delete(key);
       return i.editReply({
         content: `✅ Đã tạo sự kiện **#${id}** lúc ${formatEventTime(draft.startTs)}: ${message.url}`,
@@ -374,6 +381,7 @@ async function edit(i, db) {
 
   await i.deferReply({ flags: EPHEMERAL });
   db.updateEvent(event.id, { title, note, startTs });
+  scheduleSheetSync(db, event.id);
   const ok = await refreshEventMessage(i.client, db, event.id);
   return i.editReply(
     ok
@@ -391,32 +399,13 @@ async function close(i, db) {
 
   await i.deferReply({ flags: EPHEMERAL });
   db.closeEvent(event.id);
+  scheduleSheetSync(db, event.id);
   const ok = await refreshEventMessage(i.client, db, event.id);
   return i.editReply(
     ok
       ? `🔒 Đã đóng sự kiện **#${event.id}**.`
       : `⚠️ Đã đóng **#${event.id}** nhưng không sửa được tin nhắn (có thể bị xóa hoặc bot thiếu quyền).`,
   );
-}
-
-async function exportCsv(i, db) {
-  const event = findOwnedEvent(i, db);
-  if (!event) return i.reply({ content: '❌ Không tìm thấy sự kiện.', flags: EPHEMERAL });
-
-  await i.deferReply({ flags: EPHEMERAL });
-  const votes = db.getVotes(event.id);
-  const { map, error } = await fetchMemberSheet(process.env.MEMBER_SHEET_URL);
-  const csv = buildEventCsv(votes, map);
-  const joinedCount = votes.filter((v) => v.status === 'join').length;
-  const file = new AttachmentBuilder(Buffer.from(csv, 'utf8'), {
-    name: `su-kien-${event.id}.csv`,
-  });
-
-  const warn = error ? `\n⚠️ Không đọc được Google Sheet (${error}), cột IGN để trống.` : '';
-  return i.editReply({
-    content: `📄 Đã xuất **${joinedCount}** người tham gia của sự kiện **#${event.id}**.${warn}`,
-    files: [file],
-  });
 }
 
 async function remove(i, db) {

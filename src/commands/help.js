@@ -31,18 +31,18 @@ export async function execute(i) {
       {
         name: '🛠️ Lệnh quản lý `/event` (dành cho Quản lý server)',
         value: [
-          `• \`/event create\` — Tạo sự kiện mới (\`time\` nhập theo **${TZ_LABEL}**: \`dd/mm/yyyy HH:mm\`, vd \`13/12/2026 20:30\`).`,
+          '• `/event create` — Mở form tạo sự kiện (chọn loại Bang chiến / Scrim / Tự nhập, chọn kênh và xem trước).',
           '• `/event edit` — Sửa tiêu đề, giờ hoặc ghi chú (nhập `-` ở `note` để xóa ghi chú).',
           '• `/event close` — Đóng sự kiện thủ công và khóa các nút bấm.',
-          '• `/event export` — Xuất danh sách người **Tham gia** ra file `.csv` (kèm IGN và kiểm tra khớp lưu phái).',
           '• `/event delete` — Xóa 1 sự kiện hoặc bật `all: True` để xóa tất cả và đặt lại ID về `#1`.',
         ].join('\n'),
       },
       {
-        name: '⏱️ Tự động:',
+        name: '⏱️ Tự động & Google Sheets:',
         value: [
+          '• Kết quả đăng ký tự động đồng bộ real-time lên Google Sheet (gom sau 2–3 giây).',
           '• Đến giờ bắt đầu: sự kiện **tự động đóng** và khóa nút.',
-          '• Sau giờ bắt đầu **1 tiếng**: bot tự xóa tin nhắn trên kênh (dữ liệu vẫn giữ, có thể `/event export`).',
+          '• Sau giờ bắt đầu **1 tiếng**: bot tự xóa tin nhắn trên kênh.',
           '• Sau khi đóng **14 ngày**: dữ liệu sự kiện tự động xóa khỏi hệ thống.',
         ].join('\n'),
       },

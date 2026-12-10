@@ -1,4 +1,5 @@
 import { refreshEventMessage } from './refresh.js';
+import { scheduleSheetSync } from './sheets.js';
 
 export const AUTO_DELETE_AFTER_SEC = 60 * 60; // 1 giờ sau giờ bắt đầu sự kiện
 export const AUTO_PURGE_CLOSED_AFTER_SEC = 14 * 24 * 60 * 60; // 14 ngày sau khi đóng sự kiện
@@ -23,6 +24,7 @@ async function deleteEventMessage(client, db, event) {
 export async function runScheduledTasks(client, db, nowSec = Math.floor(Date.now() / 1000)) {
   for (const event of db.listDueToClose(nowSec)) {
     db.closeEvent(event.id);
+    scheduleSheetSync(db, event.id);
     if (event.start_ts + AUTO_DELETE_AFTER_SEC > nowSec) {
       await refreshEventMessage(client, db, event.id);
     }
