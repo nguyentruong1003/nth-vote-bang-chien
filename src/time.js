@@ -37,3 +37,37 @@ export function formatEventTime(ts, offsetMinutes = TZ_OFFSET_MINUTES) {
     offsetMinutes,
   )} ${TZ_LABEL}`;
 }
+
+/**
+ * Tìm ngày thứ `weekday` (0=CN .. 6=T7) gần nhất trong tương lai ở giờ `hour:minute` theo múi giờ config.
+ * Trả về chuỗi "dd/mm/yyyy HH:mm" để điền sẵn vào form.
+ */
+export function nextWeekdayInput(
+  weekday,
+  hour,
+  minute,
+  nowMs = Date.now(),
+  offsetMinutes = TZ_OFFSET_MINUTES,
+) {
+  const ictNow = new Date(nowMs + offsetMinutes * 60_000);
+  let diffDays = (weekday - ictNow.getUTCDay() + 7) % 7;
+  let targetUtc = Date.UTC(
+    ictNow.getUTCFullYear(),
+    ictNow.getUTCMonth(),
+    ictNow.getUTCDate() + diffDays,
+    hour,
+    minute,
+  );
+  if (targetUtc - offsetMinutes * 60_000 <= nowMs) {
+    diffDays += 7;
+    targetUtc = Date.UTC(
+      ictNow.getUTCFullYear(),
+      ictNow.getUTCMonth(),
+      ictNow.getUTCDate() + diffDays,
+      hour,
+      minute,
+    );
+  }
+  const d = new Date(targetUtc);
+  return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${pad(hour)}:${pad(minute)}`;
+}

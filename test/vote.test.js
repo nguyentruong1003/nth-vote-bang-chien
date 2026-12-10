@@ -177,17 +177,14 @@ test('customId sai định dạng bị bỏ qua, không văng lỗi', async () =
   assert.equal(i.calls.length, 0);
 });
 
-test('định nghĩa lệnh /event hợp lệ (create, edit, close) và toJSON không lỗi', () => {
+test('định nghĩa lệnh /event hợp lệ (create, edit, close, export, delete) và toJSON không lỗi', () => {
   const json = eventCommand.toJSON();
   assert.equal(json.name, 'event');
   assert.deepEqual(
     json.options.map((o) => o.name),
-    ['create', 'edit', 'close'],
+    ['create', 'edit', 'close', 'export', 'delete'],
   );
   const create = json.options.find((o) => o.name === 'create');
-  assert.deepEqual(
-    create.options.map((o) => o.name),
-    ['title', 'time', 'note', 'channel'],
-  );
+  assert.deepEqual(create.options ?? [], []);
   assert.ok(json.options.find((o) => o.name === 'edit').options[0].autocomplete);
 });

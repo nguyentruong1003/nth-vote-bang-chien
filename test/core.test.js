@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { CLASSES, validateConfig } from '../config.js';
 import { openDb } from '../src/db.js';
 import { findClasses, getRoleIds, parseEmoji } from '../src/roles.js';
-import { formatClock, formatEventTime, parseEventTime } from '../src/time.js';
+import { formatClock, formatEventTime, nextWeekdayInput, parseEventTime } from '../src/time.js';
 
 // ---------- thời gian ----------
 test('parseEventTime: 20:15 ICT = 13:15 UTC', () => {
@@ -26,6 +26,17 @@ test('formatClock / formatEventTime theo ICT', () => {
   const ts = parseEventTime('03/12/2026 20:15');
   assert.equal(formatClock(ts), '20:15');
   assert.equal(formatEventTime(ts), '03/12/2026 20:15 ICT');
+});
+
+test('nextWeekdayInput: tính thứ 5 / thứ 7 gần nhất trong tương lai theo ICT', () => {
+  // Thứ 5 10/12/2026 15:00 ICT -> thứ 5 tới là hôm nay 20:30, thứ 7 tới là 12/12 20:00
+  const thuBefore = Date.UTC(2026, 11, 10, 8, 0); // 15:00 ICT
+  assert.equal(nextWeekdayInput(4, 20, 30, thuBefore), '10/12/2026 20:30');
+  assert.equal(nextWeekdayInput(6, 20, 0, thuBefore), '12/12/2026 20:00');
+
+  // Thứ 5 10/12/2026 21:00 ICT -> đã qua 20:30 nên nhảy sang thứ 5 tuần sau 17/12
+  const thuAfter = Date.UTC(2026, 11, 10, 14, 0); // 21:00 ICT
+  assert.equal(nextWeekdayInput(4, 20, 30, thuAfter), '17/12/2026 20:30');
 });
 
 // ---------- role ----------

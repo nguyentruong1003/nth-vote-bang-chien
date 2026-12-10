@@ -52,6 +52,11 @@ client.on(Events.InteractionCreate, async (i) => {
       await handleSelect(i, db);
     } else if (i.isStringSelectMenu() && i.customId.startsWith('evpos:')) {
       await handlePositionSelect(i, db);
+    } else if (
+      i.customId?.startsWith('evc:') &&
+      (i.isStringSelectMenu() || i.isChannelSelectMenu() || i.isButton() || i.isModalSubmit())
+    ) {
+      await eventCommand.handleCreateInteraction(i, db);
     }
   } catch (err) {
     console.error('[interaction]', err);

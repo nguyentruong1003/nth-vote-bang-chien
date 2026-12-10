@@ -1,15 +1,24 @@
 import {
+  ActionRowBuilder,
   AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ChannelSelectMenuBuilder,
   ChannelType,
+  EmbedBuilder,
   InteractionContextType,
   MessageFlags,
+  ModalBuilder,
   PermissionFlagsBits,
   SlashCommandBuilder,
+  StringSelectMenuBuilder,
+  TextInputBuilder,
+  TextInputStyle,
 } from 'discord.js';
 import { buildEventCsv, fetchMemberSheet } from '../export.js';
 import { refreshEventMessage } from '../refresh.js';
 import { buildEventMessage } from '../render.js';
-import { formatEventTime, parseEventTime } from '../time.js';
+import { formatEventTime, nextWeekdayInput, parseEventTime } from '../time.js';
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const TIME_HELP = 'Giờ sai định dạng. Dùng: `dd/mm/yyyy HH:mm`, ví dụ `03/12/2026 19:45`.';
@@ -21,30 +30,7 @@ const builder = new SlashCommandBuilder()
   .setName('event')
   .setDescription('Quản lý sự kiện đăng ký')
   .setContexts(InteractionContextType.Guild)
-  .addSubcommand((s) =>
-    s
-      .setName('create')
-      .setDescription('Tạo sự kiện mới')
-      .addStringOption((o) =>
-        o.setName('title').setDescription('Tiêu đề').setRequired(true).setMaxLength(100),
-      )
-      .addStringOption((o) =>
-        o
-          .setName('time')
-          .setDescription('Giờ sự kiện theo ICT: dd/mm/yyyy HH:mm (vd 03/12/2026 19:45)')
-          .setRequired(true)
-          .setMaxLength(20),
-      )
-      .addStringOption((o) =>
-        o.setName('note').setDescription('Ghi chú hiển thị phía trên').setMaxLength(500),
-      )
-      .addChannelOption((o) =>
-        o
-          .setName('channel')
-          .setDescription('Kênh đăng sự kiện (mặc định là kênh hiện tại)')
-          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
-      ),
-  )
+  .addSubcommand((s) => s.setName('create').setDescription('Tạo sự kiện mới'))
   .addSubcommand((s) =>
     s
       .setName('edit')
@@ -104,40 +90,256 @@ export async function execute(i, db) {
   if (sub === 'delete') return remove(i, db);
 }
 
-async function create(i, db) {
-  const startTs = parseEventTime(i.options.getString('time', true));
-  if (startTs == null) return i.reply({ content: `❌ ${TIME_HELP}`, flags: EPHEMERAL });
+const drafts = new Map();
+const draftKey = (i) => `${i.guildId}:${i.user.id}`;
 
-  const title = i.options.getString('title', true).trim();
-  const note = i.options.getString('note')?.trim() || null;
+const EVENT_PRESETS = {
+  'bang-chien': {
+    label: 'ĐĂNG KÍ BANG CHIẾN CUỐI TUẦN',
+    description: 'Thứ 7 tiếp theo lúc 20:00',
+    emoji: '⚔️',
+    defaults: () => ({
+      title: 'ĐĂNG KÍ BANG CHIẾN CUỐI TUẦN',
+      timeStr: nextWeekdayInput(6, 20, 0),
+      note: '',
+    }),
+  },
+  scrim: {
+    label: 'Scrim 60v60 cố định tối thứ 5 hàng tuần',
+    description: 'Thứ 5 tiếp theo lúc 20:30',
+    emoji: '🛡️',
+    defaults: () => ({
+      title: 'Scrim 60v60 cố định tối thứ 5 hàng tuần',
+      timeStr: nextWeekdayInput(4, 20, 30),
+      note: '',
+    }),
+  },
+  custom: {
+    label: 'Sự kiện khác',
+    description: 'Tiêu đề và thời gian tùy chọn',
+    emoji: '✏️',
+    defaults: () => ({ title: '', timeStr: '', note: '' }),
+  },
+};
 
-  await i.deferReply({ flags: EPHEMERAL });
+function buildCreateModal({ title = '', timeStr = '', note = '' } = {}) {
+  const titleInput = new TextInputBuilder()
+    .setCustomId('title')
+    .setLabel('Tiêu đề sự kiện')
+    .setStyle(TextInputStyle.Short)
+    .setMaxLength(100)
+    .setRequired(true);
+  if (title) titleInput.setValue(title);
 
-  const channel =
-    i.options.getChannel('channel') ?? i.channel ?? (await i.guild.channels.fetch(i.channelId));
-  const id = db.createEvent({
-    guildId: i.guildId,
-    channelId: channel.id,
-    title,
-    note,
-    startTs,
-    createdBy: i.user.id,
+  const timeInput = new TextInputBuilder()
+    .setCustomId('time')
+    .setLabel('Thời gian (dd/mm/yyyy HH:mm theo giờ VN)')
+    .setPlaceholder('vd: 13/12/2026 20:00')
+    .setStyle(TextInputStyle.Short)
+    .setMaxLength(20)
+    .setRequired(true);
+  if (timeStr) timeInput.setValue(timeStr);
+
+  const noteInput = new TextInputBuilder()
+    .setCustomId('note')
+    .setLabel('Ghi chú (không bắt buộc)')
+    .setStyle(TextInputStyle.Paragraph)
+    .setMaxLength(500)
+    .setRequired(false);
+  if (note) noteInput.setValue(note);
+
+  return new ModalBuilder()
+    .setCustomId('evc:modal')
+    .setTitle('Thông tin sự kiện')
+    .addComponents(
+      new ActionRowBuilder().addComponents(titleInput),
+      new ActionRowBuilder().addComponents(timeInput),
+      new ActionRowBuilder().addComponents(noteInput),
+    );
+}
+
+function buildPreviewPayload(draft) {
+  const embed = new EmbedBuilder()
+    .setTitle(`📋 Xem trước: ${draft.title}`)
+    .setColor(0xe74c3c)
+    .addFields(
+      { name: '📅 Thời gian', value: `<t:${draft.startTs}:F> (<t:${draft.startTs}:R>)`, inline: false },
+      { name: '📢 Kênh sẽ đăng', value: `<#${draft.channelId}>`, inline: false },
+    );
+  if (draft.note) embed.setDescription(draft.note);
+
+  const channelMenu = new ChannelSelectMenuBuilder()
+    .setCustomId('evc:channel')
+    .setPlaceholder('Đổi kênh đăng sự kiện (mặc định là kênh hiện tại)')
+    .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement);
+
+  const buttons = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('evc:publish')
+      .setLabel('Đăng sự kiện')
+      .setEmoji('✅')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId('evc:edit')
+      .setLabel('Sửa thông tin')
+      .setEmoji('✏️')
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('evc:cancel')
+      .setLabel('Hủy')
+      .setEmoji('❌')
+      .setStyle(ButtonStyle.Danger),
+  );
+
+  return {
+    content: 'Kiểm tra lại thông tin rồi chọn kênh (nếu cần) và bấm **Đăng sự kiện**:',
+    embeds: [embed],
+    components: [new ActionRowBuilder().addComponents(channelMenu), buttons],
+  };
+}
+
+async function create(i) {
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId('evc:type')
+    .setPlaceholder('Chọn loại sự kiện muốn tạo')
+    .addOptions(
+      Object.entries(EVENT_PRESETS).map(([value, p]) => ({
+        label: p.label,
+        description: p.description,
+        value,
+        emoji: p.emoji,
+      })),
+    );
+
+  return i.reply({
+    content: 'Chọn loại sự kiện để bắt đầu:',
+    components: [new ActionRowBuilder().addComponents(menu)],
+    flags: EPHEMERAL,
   });
+}
 
-  try {
-    const target = await i.guild.channels.fetch(channel.id);
-    const message = await target.send(buildEventMessage(db.getEvent(id), db.getVotes(id)));
-    db.setMessage(id, message.id);
-    return i.editReply(
-      `✅ Đã tạo sự kiện **#${id}** lúc ${formatEventTime(startTs)}: ${message.url}`,
-    );
-  } catch (err) {
-    db.deleteEvent(id);
-    console.error('[event create]', err);
-    return i.editReply(
-      '❌ Bot không đăng được tin nhắn vào kênh đó. Kiểm tra bot có quyền **Xem kênh**, ' +
-        '**Gửi tin nhắn** và **Nhúng liên kết** trong kênh đó chưa.',
-    );
+export async function handleCreateInteraction(i, db) {
+  if (!i.inGuild()) return;
+  if (!canManage(i)) {
+    return i.reply({ content: '⛔ Bạn không có quyền dùng lệnh này.', flags: EPHEMERAL });
+  }
+
+  const key = draftKey(i);
+
+  if (i.isStringSelectMenu() && i.customId === 'evc:type') {
+    const preset = EVENT_PRESETS[i.values[0]];
+    if (!preset) return;
+    const defaults = preset.defaults();
+    drafts.set(key, { ...defaults, channelId: i.channelId });
+    return i.showModal(buildCreateModal(defaults));
+  }
+
+  if (i.isButton() && i.customId === 'evc:edit') {
+    const draft = drafts.get(key);
+    if (!draft) {
+      return i.reply({
+        content: '⚠️ Phiên tạo sự kiện đã hết hạn, hãy gõ lại `/event create`.',
+        flags: EPHEMERAL,
+      });
+    }
+    return i.showModal(buildCreateModal(draft));
+  }
+
+  if (i.isModalSubmit() && i.customId === 'evc:modal') {
+    const prev = drafts.get(key);
+    const title = i.fields.getTextInputValue('title').trim();
+    const timeStr = i.fields.getTextInputValue('time').trim();
+    const note = i.fields.getTextInputValue('note').trim() || null;
+    const channelId = prev?.channelId ?? i.channelId;
+
+    const startTs = parseEventTime(timeStr);
+    if (startTs == null) {
+      drafts.set(key, { title, timeStr, note: note ?? '', channelId });
+      const retryRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('evc:edit')
+          .setLabel('Sửa lại')
+          .setEmoji('✏️')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId('evc:cancel')
+          .setLabel('Hủy')
+          .setEmoji('❌')
+          .setStyle(ButtonStyle.Secondary),
+      );
+      const errPayload = {
+        content: `❌ ${TIME_HELP}\nBấm **Sửa lại** để chỉnh tiếp mà không bị mất dữ liệu vừa nhập.`,
+        embeds: [],
+        components: [retryRow],
+      };
+      return i.isFromMessage()
+        ? i.update(errPayload)
+        : i.reply({ ...errPayload, flags: EPHEMERAL });
+    }
+
+    const draft = { title, timeStr, note, startTs, channelId };
+    drafts.set(key, draft);
+    const payload = buildPreviewPayload(draft);
+    return i.isFromMessage() ? i.update(payload) : i.reply({ ...payload, flags: EPHEMERAL });
+  }
+
+  if (i.isChannelSelectMenu() && i.customId === 'evc:channel') {
+    const draft = drafts.get(key);
+    if (!draft) {
+      return i.update({
+        content: '⚠️ Phiên tạo sự kiện đã hết hạn, hãy gõ lại `/event create`.',
+        embeds: [],
+        components: [],
+      });
+    }
+    draft.channelId = i.values[0];
+    return i.update(buildPreviewPayload(draft));
+  }
+
+  if (i.isButton() && i.customId === 'evc:cancel') {
+    drafts.delete(key);
+    return i.update({ content: 'Đã hủy tạo sự kiện.', embeds: [], components: [] });
+  }
+
+  if (i.isButton() && i.customId === 'evc:publish') {
+    const draft = drafts.get(key);
+    if (!draft?.startTs) {
+      return i.update({
+        content: '⚠️ Phiên tạo sự kiện đã hết hạn, hãy gõ lại `/event create`.',
+        embeds: [],
+        components: [],
+      });
+    }
+
+    await i.deferUpdate();
+    const id = db.createEvent({
+      guildId: i.guildId,
+      channelId: draft.channelId,
+      title: draft.title,
+      note: draft.note || null,
+      startTs: draft.startTs,
+      createdBy: i.user.id,
+    });
+
+    try {
+      const target = await i.guild.channels.fetch(draft.channelId);
+      const message = await target.send(buildEventMessage(db.getEvent(id), db.getVotes(id)));
+      db.setMessage(id, message.id);
+      drafts.delete(key);
+      return i.editReply({
+        content: `✅ Đã tạo sự kiện **#${id}** lúc ${formatEventTime(draft.startTs)}: ${message.url}`,
+        embeds: [],
+        components: [],
+      });
+    } catch (err) {
+      db.deleteEvent(id);
+      console.error('[event create]', err);
+      return i.editReply({
+        content:
+          '❌ Bot không đăng được tin nhắn vào kênh đó. Kiểm tra bot có quyền **Xem kênh**, ' +
+          '**Gửi tin nhắn** và **Nhúng liên kết** trong kênh đó chưa (bạn có thể chọn kênh khác rồi bấm Đăng lại).',
+      });
+    }
   }
 }
 
