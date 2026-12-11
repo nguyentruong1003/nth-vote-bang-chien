@@ -114,6 +114,24 @@ const EVENT_PRESETS = {
   },
 };
 
+const TYPE_CONFLICT_MESSAGE =
+  '⚠️ Loại sự kiện này đang có một vote chưa đóng. Hãy đóng sự kiện trước đó hoặc chọn loại **Sự kiện khác**.';
+
+function buildEventTypeMenu() {
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId('evc:type')
+    .setPlaceholder('Chọn loại sự kiện muốn tạo')
+    .addOptions(
+      Object.entries(EVENT_PRESETS).map(([value, p]) => ({
+        label: p.label,
+        description: p.description,
+        value,
+        emoji: p.emoji,
+      })),
+    );
+  return new ActionRowBuilder().addComponents(menu);
+}
+
 function buildCreateModal({ title = '', timeStr = '', note = '' } = {}) {
   const titleInput = new TextInputBuilder()
     .setCustomId('title')
@@ -191,21 +209,9 @@ function buildPreviewPayload(draft) {
 }
 
 async function create(i) {
-  const menu = new StringSelectMenuBuilder()
-    .setCustomId('evc:type')
-    .setPlaceholder('Chọn loại sự kiện muốn tạo')
-    .addOptions(
-      Object.entries(EVENT_PRESETS).map(([value, p]) => ({
-        label: p.label,
-        description: p.description,
-        value,
-        emoji: p.emoji,
-      })),
-    );
-
   return i.reply({
     content: 'Chọn loại sự kiện để bắt đầu:',
-    components: [new ActionRowBuilder().addComponents(menu)],
+    components: [buildEventTypeMenu()],
     flags: EPHEMERAL,
   });
 }
@@ -222,6 +228,12 @@ export async function handleCreateInteraction(i, db) {
     const eventType = i.values[0];
     const preset = EVENT_PRESETS[eventType];
     if (!preset) return;
+    if (eventType !== 'custom' && db.hasOpenEventType(i.guildId, eventType)) {
+      return i.update({
+        content: TYPE_CONFLICT_MESSAGE,
+        components: [buildEventTypeMenu()],
+      });
+    }
     const defaults = preset.defaults();
     drafts.set(key, { ...defaults, eventType, channelId: i.channelId });
     return i.showModal(buildCreateModal(defaults));
@@ -306,6 +318,15 @@ export async function handleCreateInteraction(i, db) {
     }
 
     await i.deferUpdate();
+    if (draft.eventType !== 'custom' && db.hasOpenEventType(i.guildId, draft.eventType)) {
+      drafts.delete(key);
+      return i.editReply({
+        content: TYPE_CONFLICT_MESSAGE,
+        embeds: [],
+        components: [buildEventTypeMenu()],
+      });
+    }
+
     let sheetName = null;
     if (draft.eventType === 'bang-chien') {
       sheetName = sanitizeSheetTitle(process.env.SHEET_BANG_CHIEN, 'Bang Chiến');

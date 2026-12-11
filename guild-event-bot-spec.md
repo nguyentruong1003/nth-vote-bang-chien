@@ -1,7 +1,7 @@
 # Guild Event Bot — Tài liệu đặc tả (SPEC)
 
 Phiên bản: 1.1 · Ngày: 08/12/2026
-Trạng thái: đã cập nhật đầy đủ tính năng vote vị trí, xuất CSV đối chiếu Google Sheets, tự động đóng/xóa và lệnh `/help`.
+Trạng thái: đã cập nhật tính năng vote vị trí, đồng bộ Google Sheets, nhắc DM người chưa vote, tự động đóng/xóa và lệnh `/help`.
 
 ---
 
@@ -23,15 +23,17 @@ Bot Discord để đăng ký tham gia sự kiện của bang hội, kiểu Raid-
 | 8 | Nhiều sự kiện cùng lúc | Có. Mỗi sự kiện là một lệnh và một tin nhắn riêng |
 | 9 | Sửa & Xóa sự kiện | Có (`/event edit`, `/event delete` hỗ trợ xóa 1 hoặc xóa tất cả + reset ID về `#1`) |
 | 10 | Tự động đóng & dọn | Tự đóng khi đến `start_ts`; tự xóa tin nhắn Discord sau `start_ts` 1 tiếng; tự xóa bản ghi DB sau khi đóng 14 ngày |
-| 11 | Xuất danh sách | `/event export` xuất file `.csv` đối chiếu IGN & lưu phái với Google Sheet qua `MEMBER_SHEET_URL` |
-| 12 | Phân quyền lệnh `/event` | Chỉ người có quyền **Manage Server** (đã bỏ `MANAGER_ROLE_IDS`); `/help` mở cho mọi thành viên |
-| 13 | Múi giờ nhập giờ sự kiện | ICT (UTC+7), đổi được trong `config.js` |
-| 14 | Công nghệ | Node.js 20+, discord.js v14, SQLite (`better-sqlite3`) |
+| 11 | Đồng bộ danh sách | Đồng bộ kết quả vote real-time lên Google Sheets; danh sách thành viên đọc từ tab `Data` |
+| 12 | Nhắc người chưa vote | Bang chiến được nhắc thứ 2–6, Scrim thứ 2–4 lúc 19:00 giờ Việt Nam; tối đa một DM/người/sự kiện/ngày và dừng từ 24 giờ trước giờ sự kiện |
+| 13 | Sự kiện định kỳ | Mỗi server chỉ có một Bang chiến và một Scrim chưa đóng; muốn tạo trùng loại phải đóng event trước hoặc chọn sự kiện khác |
+| 14 | Phân quyền lệnh `/event` | Chỉ người có quyền **Manage Server** (đã bỏ `MANAGER_ROLE_IDS`); `/help` mở cho mọi thành viên |
+| 15 | Múi giờ nhập giờ sự kiện | ICT (UTC+7), đổi được trong `config.js` |
+| 16 | Công nghệ | Node.js 20+, discord.js v14, SQLite (`better-sqlite3`) |
 
 ## 3. Ngoài phạm vi (chưa làm)
 
 - Mở lại sự kiện đã đóng.
-- Nhắc giờ trước khi sự kiện bắt đầu.
+- Nhắc giờ chung trước khi sự kiện bắt đầu (hiện chỉ có nhắc vote cho Bang chiến và Scrim).
 - Tự cập nhật class khi người dùng đổi role (cần Server Members Intent — người dùng bấm lại để cập nhật).
 - Giao diện web quản trị.
 - Chạy nhiều tiến trình bot cùng lúc trên một cơ sở dữ liệu.
@@ -42,7 +44,7 @@ Bot Discord để đăng ký tham gia sự kiện của bang hội, kiểu Raid-
 - Dữ liệu lưu trong một file SQLite (`better-sqlite3`, chế độ WAL).
 - Trạng thái nằm hoàn toàn trong DB và trong `customId` của nút, nên khởi động lại bot thì các nút cũ vẫn hoạt động.
 - Tin nhắn sự kiện luôn được dựng lại từ DB mỗi lần có thay đổi, không chắp vá nội dung cũ.
-- Vòng lặp nền (`scheduler.js`) chạy mỗi 30 giây để đóng sự kiện quá giờ, xóa tin nhắn sau 1 tiếng và dọn sự kiện đã đóng quá 14 ngày.
+- Vòng lặp nền (`scheduler.js`) chạy mỗi 30 giây để nhắc vote lúc 19:00 giờ Việt Nam, đóng sự kiện quá giờ, xóa tin nhắn sau 1 tiếng và dọn sự kiện đã đóng quá 14 ngày.
 
 ### Cấu trúc thư mục
 
@@ -90,7 +92,10 @@ guild-bot/
 | `DB_PATH` | Đường dẫn file SQLite, mặc định `./data/bot.db` |
 | `REPORT_CHANNEL_ID` | ID kênh `#bao-dot-xuat` (hiện ở đầu mô tả khi sự kiện đóng) |
 | `ROLE_CHANNEL_ID` | ID kênh `#chọn-role` (hiện ở dòng nhắc cuối embed) |
-| `MEMBER_SHEET_URL` | Link Google Sheet danh sách member (chia sẻ công khai dạng người xem) |
+| `GOOGLE_SHEET_URL` | Link Google Sheet dùng chung, chứa tab `Data` và các tab kết quả |
+| `SHEET_DATA` | Tên tab member, mặc định `Data`; đọc từ dòng 4, cột E là Discord ID |
+| `SHEET_BANG_CHIEN`, `SHEET_SCRIM` | Tên tab kết quả tương ứng |
+| `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY` | Service Account đã được cấp quyền Editor trên Google Sheet |
 | `ROLE_TO_VAN` … `ROLE_HUYEN_CO` | Role ID Discord của từng lưu phái |
 | `EMOJI_TO_VAN` … `EMOJI_HUYEN_CO` | Emoji tùy chỉnh của từng lưu phái (để trống dùng emoji mặc định) |
 
@@ -115,6 +120,13 @@ votes
   name TEXT         -- tên hiển thị tại lúc bấm
   voted_at INTEGER  -- mili giây
   PRIMARY KEY (event_id, user_id)
+
+reminder_recipients
+  event_id INTEGER -> events.id (ON DELETE CASCADE)
+  reminder_day TEXT -- ngày theo giờ Việt Nam
+  user_id TEXT
+  attempted_at INTEGER
+  PRIMARY KEY (event_id, reminder_day, user_id)
 ```
 
 Quy tắc:
@@ -128,12 +140,11 @@ Quy tắc:
 - `/event create`: `title` (bắt buộc), `time` (`dd/mm/yyyy HH:mm` ICT, bắt buộc), `note`, `channel`.
 - `/event edit`: chọn `event` (autocomplete) và nhập ít nhất một trong `title`, `time`, `note` (`-` để xóa ghi chú).
 - `/event close`: chọn `event` (chỉ sự kiện đang mở). Khóa nút, thêm `"🔒 (đã đóng)"`, đổi màu xám, thêm ghi chú `#bao-dot-xuat`.
-- `/event export`: chọn `event`, tải Google Sheet từ `MEMBER_SHEET_URL` (row 4 header, dữ liệu từ row 5: `B` Tên Discord, `C` IGN, `D` Lưu phái, `E` Discord ID), xuất file `su-kien-<id>.csv` (UTF-8 BOM) gồm 6 cột: `STT | Tên Discord | IGN | Lưu phái đăng ký | Vị trí mong muốn | Lưu phái khớp`. Nếu không có trong Sheet thì `IGN` và `Lưu phái khớp` ghi `-`; nếu có trong Sheet nhưng không khớp lưu phái thì `Lưu phái khớp` ghi `Không`.
 - `/event delete`: chọn `event` để xóa 1 sự kiện, hoặc bật `all: True` để xóa toàn bộ sự kiện của server (kèm tin nhắn Discord) và reset `sqlite_sequence` về `#1`.
 
 ### `/help` (mọi thành viên trong server)
 
-- Trả lời ẩn (`ephemeral`) hướng dẫn cách vote, cập nhật role, các lệnh `/event` và lịch tự động đóng/xóa.
+- Trả lời ẩn (`ephemeral`) hướng dẫn cách vote, cập nhật role, các lệnh `/event` và lịch tự động.
 
 ## 8. Luồng người dùng bấm nút
 
@@ -163,12 +174,13 @@ Nút có `customId = ev:<eventId>:<hành động>` (`join`, `tentative`, `absent
     - `❔ Chưa biết (N)` (luôn hiện, không icon).
     - `❌ Vắng mặt (N)` (luôn hiện, không icon).
 11. Field cuối: `📌 *Vui lòng cập nhật role lưu phái tại <#ROLE_CHANNEL_ID>...*`.
-12. Footer: `Sự kiện #id`.
+12. Footer: `#id <tên sự kiện>`.
 13. Hàng nút: `✅ Tham gia`, `❔ Chưa biết`, `❌ Vắng mặt` (khóa hết khi sự kiện đóng).
 
 ## 10. Tự động hóa (`scheduler.js`)
 
 Kiểm tra mỗi **30 giây**:
-1. Sự kiện đang mở có `start_ts <= now`: tự đóng và cập nhật tin nhắn.
-2. Sự kiện có `message_id != null` và `start_ts + 3600 <= now`: xóa tin nhắn trên Discord và đặt `message_id = null` (giữ dữ liệu DB để `/event export`).
-3. Sự kiện đã đóng có `COALESCE(closed_at, start_ts) + 14 ngày <= now`: xóa hoàn toàn khỏi DB.
+1. Trong cửa sổ 19:00–19:10 giờ Việt Nam, gửi tối đa một DM mỗi người cho mỗi sự kiện mỗi ngày; Bang chiến vào thứ 2–6, Scrim vào thứ 2–4. Nếu có cả hai sự kiện, người chưa vote cả hai nhận một DM riêng cho từng sự kiện. Chỉ sự kiện còn ít nhất 24 giờ mới được nhắc. Danh sách Discord ID lấy từ `Data!E4:E`; người đã có bất kỳ trạng thái vote nào ở một sự kiện sẽ không nhận nhắc cho sự kiện đó. DM chứa liên kết trực tiếp đến tin vote.
+2. Sự kiện đang mở có `start_ts <= now`: tự đóng và cập nhật tin nhắn.
+3. Sự kiện có `message_id != null` và `start_ts + 3600 <= now`: xóa tin nhắn trên Discord và đặt `message_id = null`.
+4. Sự kiện đã đóng có `COALESCE(closed_at, start_ts) + 14 ngày <= now`: xóa hoàn toàn khỏi DB.

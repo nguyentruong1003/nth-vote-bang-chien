@@ -6,7 +6,6 @@ import {
   escapeMarkdown,
 } from 'discord.js';
 import { CLASSES, GROUPS, UNKNOWN } from '../config.js';
-import { formatEventTime } from './time.js';
 
 const COLOR_OPEN = 0xe74c3c;
 const COLOR_CLOSED = 0x7f8c8d;
@@ -178,7 +177,7 @@ function build(
     .setColor(closed ? COLOR_CLOSED : COLOR_OPEN)
     .addFields(fields)
     .setFooter({
-      text: `#${event.id} · ${event.title} · ${formatEventTime(event.start_ts)}`.slice(0, 2048),
+      text: `#${event.id} ${event.title}`.slice(0, 2048),
     });
   const descParts = [];
   if (closed) {

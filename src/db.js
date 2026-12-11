@@ -40,6 +40,13 @@ export function openDb(file = './data/bot.db') {
       voted_at  INTEGER NOT NULL,
       PRIMARY KEY (event_id, user_id)
     );
+    CREATE TABLE IF NOT EXISTS reminder_recipients (
+      event_id     INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      reminder_day TEXT    NOT NULL,
+      user_id      TEXT    NOT NULL,
+      attempted_at INTEGER NOT NULL,
+      PRIMARY KEY (event_id, reminder_day, user_id)
+    );
     CREATE INDEX IF NOT EXISTS idx_events_guild ON events(guild_id, closed, start_ts);
   `);
 
@@ -56,6 +63,24 @@ export function openDb(file = './data/bot.db') {
   const voteCols = db.prepare('PRAGMA table_info(votes)').all().map((c) => c.name);
   if (!voteCols.includes('position')) {
     db.exec('ALTER TABLE votes ADD COLUMN position TEXT');
+  }
+  const reminderCols = db.prepare('PRAGMA table_info(reminder_recipients)').all().map((c) => c.name);
+  if (!reminderCols.includes('event_id')) {
+    db.exec(`
+      CREATE TABLE reminder_recipients_per_event (
+        event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+        reminder_day TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        attempted_at INTEGER NOT NULL,
+        PRIMARY KEY (event_id, reminder_day, user_id)
+      );
+      INSERT OR IGNORE INTO reminder_recipients_per_event (event_id, reminder_day, user_id, attempted_at)
+        SELECT e.id, r.reminder_day, r.user_id, r.attempted_at
+        FROM reminder_recipients r CROSS JOIN events e
+        WHERE e.closed = 0 AND e.event_type IN ('bang-chien', 'scrim');
+      DROP TABLE reminder_recipients;
+      ALTER TABLE reminder_recipients_per_event RENAME TO reminder_recipients;
+    `);
   }
 
   const q = {
@@ -83,6 +108,8 @@ export function openDb(file = './data/bot.db') {
       'SELECT * FROM events WHERE guild_id = ? AND closed = 0 ORDER BY start_ts DESC LIMIT ?',
     ),
     listDueToClose: db.prepare('SELECT * FROM events WHERE closed = 0 AND start_ts <= ?'),
+    listReminderEvents: db.prepare("SELECT * FROM events WHERE closed = 0 AND event_type IN ('bang-chien', 'scrim')"),
+    hasOpenEventType: db.prepare('SELECT 1 FROM events WHERE guild_id = ? AND event_type = ? AND closed = 0 LIMIT 1'),
     listDueToDelete: db.prepare(
       'SELECT * FROM events WHERE message_id IS NOT NULL AND start_ts + ? <= ?',
     ),
@@ -106,6 +133,8 @@ export function openDb(file = './data/bot.db') {
         END`),
     getVotes: db.prepare('SELECT * FROM votes WHERE event_id = ? ORDER BY voted_at ASC, rowid ASC'),
     getVote: db.prepare('SELECT * FROM votes WHERE event_id = ? AND user_id = ?'),
+    hasReminderAttempt: db.prepare('SELECT 1 FROM reminder_recipients WHERE event_id = ? AND reminder_day = ? AND user_id = ?'),
+    markReminderAttempt: db.prepare('INSERT OR IGNORE INTO reminder_recipients (event_id, reminder_day, user_id, attempted_at) VALUES (?, ?, ?, ?)'),
   };
 
   return {
@@ -165,6 +194,11 @@ export function openDb(file = './data/bot.db') {
       return (onlyOpen ? q.listOpen : q.listAll).all(guildId, limit);
     },
     listDueToClose: (nowSec) => q.listDueToClose.all(nowSec),
+    listReminderEvents: () => q.listReminderEvents.all(),
+    hasOpenEventType: (guildId, eventType) => Boolean(q.hasOpenEventType.get(guildId, eventType)),
+    hasReminderAttempt: (eventId, day, userId) => Boolean(q.hasReminderAttempt.get(eventId, day, userId)),
+    markReminderAttempt: (eventId, day, userId, at = Math.floor(Date.now() / 1000)) =>
+      q.markReminderAttempt.run(eventId, day, userId, at),
     listDueToDelete: (nowSec, delaySec) => q.listDueToDelete.all(delaySec, nowSec),
     deleteExpiredClosed: (nowSec, retentionSec) => q.deleteExpiredClosed.run(retentionSec, nowSec).changes,
 

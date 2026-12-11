@@ -1,15 +1,16 @@
 # Guild Event Bot
 
-Bot Discord đăng ký sự kiện kiểu Raid-Helper: mỗi sự kiện là một tin nhắn có nút bấm, bot tự xếp người tham gia vào lưu phái theo **role Discord**, cho phép chọn **vị trí mong muốn**, thống kê Tank / DPS / Healer và xuất danh sách ra CSV đối chiếu Google Sheets.
+Bot Discord đăng ký sự kiện kiểu Raid-Helper: mỗi sự kiện là một tin nhắn có nút bấm, bot tự xếp người tham gia vào lưu phái theo **role Discord**, cho phép chọn **vị trí mong muốn**, thống kê Tank / DPS / Healer và đồng bộ Google Sheets.
 
 ## Tính năng
 
 - `/event create` tạo sự kiện (nhiều sự kiện cùng lúc, mỗi sự kiện một tin nhắn riêng).
 - `/event edit` sửa tiêu đề, giờ, ghi chú sau khi đã đăng. Tin nhắn tự cập nhật.
 - `/event close` đóng sự kiện, khóa các nút và hiện kênh báo đột xuất (`REPORT_CHANNEL_ID`).
-- `/event export` xuất danh sách người **Tham gia** ra file `.csv` (6 cột: `STT`, `Tên Discord`, `IGN`, `Lưu phái đăng ký`, `Vị trí mong muốn`, `Lưu phái khớp`), tự động đối chiếu IGN & lưu phái từ Google Sheet (`MEMBER_SHEET_URL`).
+- Chỉ được có tối đa một sự kiện Bang chiến và một Scrim chưa đóng trong mỗi server; muốn tạo thêm cùng loại, hãy đóng sự kiện trước hoặc chọn **Sự kiện khác (opt3)**.
 - `/event delete` xóa hoàn toàn 1 sự kiện hoặc bật `all: True` để xóa toàn bộ sự kiện và đặt lại ID về `#1`.
 - `/help` hiển thị hướng dẫn sử dụng bot cho mọi thành viên.
+- Nhắc riêng người chưa vote: **Bang chiến** từ thứ 2 đến thứ 6, **Scrim** từ thứ 2 đến thứ 4 lúc 19:00 giờ Việt Nam. Mỗi người nhận tối đa **1 DM cho mỗi sự kiện mỗi ngày**; nếu cùng lúc chưa vote cả hai loại thì nhận một tin riêng cho từng sự kiện. Dừng nhắc trước giờ sự kiện ít nhất 24 giờ. Sự kiện loại khác không gửi nhắc.
 - 3 nút: **Tham gia**, **Chưa biết**, **Vắng mặt**. Mỗi người chỉ có một trạng thái, bấm nút khác thì trạng thái cũ mất.
   - **Tham gia**: nếu có từ 2 role lưu phái trở lên, bot hiện menu chọn lưu phái; sau đó hiện menu chọn **vị trí mong muốn** (`Công Trụ`, `Công bảo tiêu`, `Thủ`, `Tất cả vị trí`).
   - **Chưa biết** và **Vắng mặt**: lưu thẳng không hỏi menu.
@@ -17,7 +18,7 @@ Bot Discord đăng ký sự kiện kiểu Raid-Helper: mỗi sự kiện là m�
 - Người không có role nào trong danh sách: vào nhóm **Lưu phái chưa xác định**, không tính vào Tank/DPS/Healer.
 - Tự động hóa:
   - Đến giờ bắt đầu: sự kiện **tự động đóng**.
-  - Sau giờ bắt đầu **1 tiếng**: bot tự xóa tin nhắn trên kênh (dữ liệu vẫn giữ trong DB để `/event export`).
+  - Sau giờ bắt đầu **1 tiếng**: bot tự xóa tin nhắn trên kênh (dữ liệu vẫn giữ trong DB và Google Sheets).
   - Sau khi đóng **14 ngày**: dữ liệu sự kiện tự động xóa khỏi DB.
 - Dữ liệu lưu bằng SQLite, khởi động lại bot các nút cũ vẫn hoạt động.
 
@@ -57,7 +58,8 @@ Bật **Developer Mode**: User Settings → Advanced → Developer Mode.
 1. Sao chép `.env.example` thành `.env`, điền:
    - `DISCORD_TOKEN`, `CLIENT_ID`, `GUILD_ID`
    - `REPORT_CHANNEL_ID` (kênh `#bao-dot-xuat`), `ROLE_CHANNEL_ID` (kênh `#chọn-role`)
-   - `MEMBER_SHEET_URL` (link Google Sheet danh sách member bật chế độ chia sẻ *"Bất kỳ ai có đường liên kết đều xem được"*; đọc từ row 5 với row 4 là header: `B` = Tên Discord, `C` = IGN, `D` = Lưu phái, `E` = Discord ID)
+   - `GOOGLE_SHEET_URL`, `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY`: cấu hình Service Account; chia sẻ file Sheet quyền Editor cho email Service Account.
+   - Tab `Data`, từ dòng 4: cột B là Tên Discord, C là IGN, D là Lưu phái, E là Discord ID. Các giá trị mặc định tên tab kết quả là `Bang Chiến` và `Scrim 60v60`.
    - `ROLE_TO_VAN` … `ROLE_HUYEN_CO`: ID role Discord của 8 lưu phái
    - `EMOJI_TO_VAN` … `EMOJI_HUYEN_CO`: emoji tùy chỉnh dạng `<:ten_emoji:ID>` (để trống dùng emoji mặc định)
 2. Trong `config.js` có thể chỉnh thêm múi giờ (`TZ_OFFSET_MINUTES`), tên/thứ tự `CLASSES`, `POSITIONS`, `UNKNOWN`.
@@ -86,15 +88,12 @@ pm2 save && pm2 startup
 
 ## Cách dùng
 
-```
-/event create title:Bang chiến time:03/12/2026 19:45 note:Tập trung lúc 19:45
-```
+Gõ `/event create`, chọn loại sự kiện (Bang chiến, Scrim hoặc sự kiện khác), rồi nhập thông tin theo các bước hiện trên Discord.
 
 - `time` theo giờ **ICT** (đổi ở `TZ_OFFSET_MINUTES` trong `config.js`), định dạng `dd/mm/yyyy HH:mm`. Người xem vẫn thấy giờ theo máy của họ.
 - `channel` (không bắt buộc): kênh đăng sự kiện, mặc định là kênh đang gõ lệnh.
 - `/event edit`: chọn sự kiện từ danh sách gợi ý, chỉ nhập phần cần đổi. Gõ `-` ở `note` để xóa ghi chú.
 - `/event close`: đóng sự kiện.
-- `/event export`: xuất file `.csv` danh sách người Tham gia kèm IGN, vị trí mong muốn và kiểm tra khớp lưu phái.
 - `/event delete`: xóa 1 sự kiện hoặc bật `all: True` để xóa tất cả và đặt lại ID về `#1`.
 - `/help`: xem hướng dẫn nhanh ngay trên Discord.
 
@@ -113,5 +112,5 @@ pm2 save && pm2 startup
 | Không thấy lệnh `/event` | Chạy lại `npm run deploy`, kiểm tra `GUILD_ID`, và bạn có quyền **Manage Server**. |
 | "Bot không đăng được tin nhắn" | Cấp cho bot quyền Xem kênh, Gửi tin nhắn, Nhúng liên kết ở kênh đó. |
 | Mọi người đều vào "Lưu phái chưa xác định" | Role ID trong `.env` sai hoặc chưa điền. Xem cảnh báo `[config]` lúc khởi động. |
-| Xuất CSV báo không đọc được Google Sheet | Kiểm tra `MEMBER_SHEET_URL` và đảm bảo Sheet đã bật chia sẻ *"Bất kỳ ai có đường liên kết đều xem được"*. |
+| Không hiện danh sách member hoặc không đồng bộ được Sheet | Kiểm tra `GOOGLE_SHEET_URL`, Service Account credentials, quyền Editor trên Sheet và tên tab `Data`. |
 | Lỗi khi `npm install` ở `better-sqlite3` | Dùng Node.js LTS để tải được bản biên dịch sẵn. Trên Ubuntu cài `build-essential` và `python3`; trên Windows cài "Desktop development with C++" của Visual Studio Build Tools. |
