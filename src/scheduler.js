@@ -1,5 +1,6 @@
 import { refreshEventMessage } from './refresh.js';
 import { fetchMemberMap, hasGoogleSheetConfig, scheduleSheetSync } from './sheets.js';
+import { buildReminderMessage } from './reminder-message.js';
 import { TZ_OFFSET_MINUTES } from '../config.js';
 
 export const AUTO_DELETE_AFTER_SEC = 60 * 60; // 1 giờ sau giờ bắt đầu sự kiện
@@ -40,16 +41,7 @@ async function remindUnvotedMembers(client, db, nowSec) {
 
   for (const event of events) {
     const votedIds = new Set(db.getVotes(event.id).map((vote) => vote.user_id));
-    const link = event.message_id
-      ? `https://discord.com/channels/${event.guild_id}/${event.channel_id}/${event.message_id}`
-      : `<#${event.channel_id}>`;
-    const kind = event.event_type === 'bang-chien' ? 'Bang chiến' : 'Scrim';
-    const content = [
-      '📢 **NHẮC NHỞ ĐĂNG KÝ**',
-      `Hệ thống ghi nhận bạn vẫn chưa đăng ký trạng thái tham gia **${kind}**. Hãy mở Discord để đăng ký trạng thái, giúp đội ngũ Leaders nắm bắt quân số và sắp xếp đội hình nhé!`,
-      `🔗 ${link}`,
-      '_Tin nhắn tự động gửi đến những người chưa vote. Nếu bạn vừa đăng ký, vui lòng bỏ qua._',
-    ].join('\n\n');
+    const content = buildReminderMessage(event);
 
     for (const userId of memberMap.keys()) {
       if (votedIds.has(userId) || db.hasReminderAttempt(event.id, date.day, userId)) continue;

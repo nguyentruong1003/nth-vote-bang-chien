@@ -7,6 +7,7 @@ Bot Discord đăng ký sự kiện kiểu Raid-Helper: mỗi sự kiện là m�
 - `/event create` tạo sự kiện (nhiều sự kiện cùng lúc, mỗi sự kiện một tin nhắn riêng).
 - `/event edit` sửa tiêu đề, giờ, ghi chú sau khi đã đăng. Tin nhắn tự cập nhật.
 - `/event close` đóng sự kiện, khóa các nút và hiện kênh báo đột xuất (`REPORT_CHANNEL_ID`).
+- `/event test-reminder discord_id:<Discord ID> event:<vote đang mở>` gửi thử DM nhắc vote (Bang chiến hoặc Scrim) để kiểm tra nội dung và khả năng gửi.
 - Chỉ được có tối đa một sự kiện Bang chiến và một Scrim chưa đóng trong mỗi server; muốn tạo thêm cùng loại, hãy đóng sự kiện trước hoặc chọn **Sự kiện khác (opt3)**.
 - `/event delete` xóa hoàn toàn 1 sự kiện hoặc bật `all: True` để xóa toàn bộ sự kiện và đặt lại ID về `#1`.
 - `/help` hiển thị hướng dẫn sử dụng bot cho mọi thành viên.

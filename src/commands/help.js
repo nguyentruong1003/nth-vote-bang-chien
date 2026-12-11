@@ -32,6 +32,7 @@ export async function execute(i) {
         name: '🛠️ Lệnh quản lý `/event` (dành cho Quản lý server)',
         value: [
           '• `/event create` — Mở form tạo sự kiện (chọn loại Bang chiến / Scrim / Tự nhập, chọn kênh và xem trước).',
+          '• `/event test-reminder` — Gửi thử DM nhắc vote đến Discord ID bạn nhập, theo một vote Bang chiến/Scrim đang mở.',
           '• `/event edit` — Sửa tiêu đề, giờ hoặc ghi chú (nhập `-` ở `note` để xóa ghi chú).',
           '• `/event close` — Đóng sự kiện thủ công và khóa các nút bấm.',
           '• `/event delete` — Xóa 1 sự kiện hoặc bật `all: True` để xóa tất cả và đặt lại ID về `#1`.',

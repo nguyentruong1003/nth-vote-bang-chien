@@ -62,6 +62,7 @@ guild-bot/
 │  ├─ time.js               Đọc giờ nhập vào theo múi giờ cấu hình
 │  ├─ render.js             Dựng embed và nút bấm của sự kiện
 │  ├─ refresh.js            Sửa lại tin nhắn sự kiện trên Discord từ dữ liệu trong DB
+│  ├─ reminder-message.js   Dựng nội dung DM nhắc vote theo loại Bang chiến / Scrim
 │  ├─ vote.js               Xử lý nút bấm, menu chọn class và menu chọn vị trí
 │  ├─ export.js             Tải Google Sheet CSV, parse và xuất CSV danh sách tham gia
 │  ├─ scheduler.js          Tự đóng sự kiện, tự xóa tin nhắn sau 1h, tự xóa DB sau 14 ngày
@@ -138,6 +139,7 @@ Quy tắc:
 ### `/event` (chỉ dùng trong server, yêu cầu quyền **Manage Server**)
 
 - `/event create`: `title` (bắt buộc), `time` (`dd/mm/yyyy HH:mm` ICT, bắt buộc), `note`, `channel`.
+- `/event test-reminder`: nhập `discord_id`, chọn vote Bang chiến/Scrim đang mở; bot gửi DM thử với đúng nội dung của scheduler. Chỉ người có quyền quản lý server mới dùng được.
 - `/event edit`: chọn `event` (autocomplete) và nhập ít nhất một trong `title`, `time`, `note` (`-` để xóa ghi chú).
 - `/event close`: chọn `event` (chỉ sự kiện đang mở). Khóa nút, thêm `"🔒 (đã đóng)"`, đổi màu xám, thêm ghi chú `#bao-dot-xuat`.
 - `/event delete`: chọn `event` để xóa 1 sự kiện, hoặc bật `all: True` để xóa toàn bộ sự kiện của server (kèm tin nhắn Discord) và reset `sqlite_sequence` về `#1`.

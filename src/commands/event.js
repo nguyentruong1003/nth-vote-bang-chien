@@ -15,6 +15,7 @@ import {
   TextInputStyle,
 } from 'discord.js';
 import { refreshEventMessage } from '../refresh.js';
+import { buildReminderMessage } from '../reminder-message.js';
 import { buildEventMessage, shouldShowNotVoted } from '../render.js';
 import { fetchMemberMap, sanitizeSheetTitle, scheduleSheetSync } from '../sheets.js';
 import { formatEventTime, nextWeekdayInput, parseEventTime } from '../time.js';
@@ -30,6 +31,15 @@ const builder = new SlashCommandBuilder()
   .setDescription('Quản lý sự kiện đăng ký')
   .setContexts(InteractionContextType.Guild)
   .addSubcommand((s) => s.setName('create').setDescription('Tạo sự kiện mới'))
+  .addSubcommand((s) =>
+    s
+      .setName('test-reminder')
+      .setDescription('Gửi thử nội dung nhắc vote qua DM')
+      .addStringOption((o) =>
+        o.setName('discord_id').setDescription('Discord ID người nhận DM thử').setRequired(true),
+      )
+      .addIntegerOption(eventOption),
+  )
   .addSubcommand((s) =>
     s
       .setName('edit')
@@ -77,6 +87,7 @@ export async function execute(i, db) {
   }
   const sub = i.options.getSubcommand();
   if (sub === 'create') return create(i, db);
+  if (sub === 'test-reminder') return testReminder(i, db);
   if (sub === 'edit') return edit(i, db);
   if (sub === 'close') return close(i, db);
   if (sub === 'delete') return remove(i, db);
@@ -379,6 +390,41 @@ function findOwnedEvent(i, db) {
   return event && event.guild_id === i.guildId ? event : null;
 }
 
+async function testReminder(i, db) {
+  const discordId = i.options.getString('discord_id', true).trim();
+  const eventId = i.options.getInteger('event', true);
+  if (!/^\d{17,20}$/.test(discordId)) {
+    return i.reply({
+      content: '❌ Discord ID không hợp lệ. Hãy nhập ID gồm 17–20 chữ số.',
+      flags: EPHEMERAL,
+    });
+  }
+
+  const event = db.getEvent(eventId);
+  if (!event || event.guild_id !== i.guildId) {
+    return i.reply({ content: '❌ Không tìm thấy vote trong server này.', flags: EPHEMERAL });
+  }
+  if (event.closed) {
+    return i.reply({ content: '❌ Chỉ chọn được vote đang mở.', flags: EPHEMERAL });
+  }
+  if (!['bang-chien', 'scrim'].includes(event.event_type)) {
+    return i.reply({
+      content: '❌ Chỉ có thể thử nội dung nhắc của vote Bang chiến hoặc Scrim.',
+      flags: EPHEMERAL,
+    });
+  }
+
+  await i.deferReply({ flags: EPHEMERAL });
+  try {
+    const user = await i.client.users.fetch(discordId);
+    await user.send({ content: buildReminderMessage(event) });
+    return i.editReply(`✅ Đã gửi DM thử cho Discord ID **${discordId}** với vote **#${event.id} ${event.title}**.`);
+  } catch (err) {
+    console.warn(`[event test-reminder] Không gửi được DM tới ${discordId}: ${err.message}`);
+    return i.editReply(`❌ Không gửi được DM thử tới Discord ID **${discordId}**. Lý do: ${err.message}`);
+  }
+}
+
 async function edit(i, db) {
   const event = findOwnedEvent(i, db);
   if (!event) return i.reply({ content: '❌ Không tìm thấy sự kiện.', flags: EPHEMERAL });
@@ -483,11 +529,13 @@ async function remove(i, db) {
 /** Gợi ý danh sách sự kiện khi gõ vào ô "event". */
 export async function autocomplete(i, db) {
   const typed = i.options.getFocused().toString().toLowerCase();
-  const onlyOpen = i.options.getSubcommand() === 'close';
+  const subcommand = i.options.getSubcommand();
+  const onlyOpen = subcommand === 'close' || subcommand === 'test-reminder';
   const choices = db
     .listEvents(i.guildId, { onlyOpen, limit: 100 })
+    .filter((e) => subcommand !== 'test-reminder' || ['bang-chien', 'scrim'].includes(e.event_type))
     .map((e) => ({
-      name: `#${e.id} · ${e.title} · ${formatEventTime(e.start_ts)}${e.closed ? ' · đã đóng' : ''}`.slice(
+      name: `#${e.id} · ${subcommand === 'test-reminder' ? (e.event_type === 'scrim' ? 'Scrim' : 'Bang chiến') + ' · ' : ''}${e.title} · ${formatEventTime(e.start_ts)}${e.closed ? ' · đã đóng' : ''}`.slice(
         0,
         100,
       ),
