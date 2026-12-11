@@ -78,7 +78,7 @@ guild-bot/
 
 - `TZ_OFFSET_MINUTES`, `TZ_LABEL`: múi giờ dùng khi nhập giờ (mặc định 420, `"ICT"`).
 - `GROUPS`: ba nhóm `tank`, `dps`, `healer` kèm emoji và nhãn.
-- `CLASSES`: mảng các class. **Thứ tự trong mảng vừa là độ ưu tiên khi xếp class vừa là thứ tự hiển thị các cột và thứ tự sắp xếp khi xuất CSV.** `roleId` và `emoji` đọc từ `.env` (`ROLE_*`, `EMOJI_*`).
+- `CLASSES`: mảng các class. **Thứ tự trong mảng là độ ưu tiên khi xếp class và thứ tự hiển thị các cột.** Các dòng vote trong Google Sheets được xếp theo `voted_at` tăng dần, không theo class. `roleId` và `emoji` đọc từ `.env` (`ROLE_*`, `EMOJI_*`).
 - `UNKNOWN`: nhóm `"Lưu phái chưa xác định"` (key `unknown`).
 - `POSITIONS`: danh sách 4 vị trí mong muốn (`Công Trụ`, `Công bảo tiêu`, `Thủ`, `Tất cả vị trí`).
 - `validateConfig()`: kiểm tra trùng key, trùng role, group sai, role ID chưa hợp lệ, tối đa 15 class. Bot in cảnh báo khi khởi động.

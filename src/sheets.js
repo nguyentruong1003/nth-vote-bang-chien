@@ -54,18 +54,18 @@ export function parseMemberRows(rows) {
  * A: STT | B: Discord ID | C: Tên Discord | D: IGN | E: Lưu phái đăng ký | F: Vị trí mong muốn | G: Lưu phái (Data)
  */
 export function buildEventSheetValues(event, votes, memberMap, classes = CLASSES) {
-  const classByKey = new Map(classes.map((c, idx) => [c.key, { name: c.name, order: idx }]));
+  const classByKey = new Map(classes.map((c) => [c.key, c.name]));
   const posByKey = new Map(POSITIONS.map((p) => [p.key, p.label]));
-  const joined = votes.filter((v) => v.status === 'join');
+  const joined = votes
+    .filter((v) => v.status === 'join')
+    .sort((a, b) => Number(a.voted_at ?? 0) - Number(b.voted_at ?? 0));
 
   const rows = joined.map((v) => {
     const cls = classByKey.get(v.class_key);
-    const className = cls ? cls.name : UNKNOWN.name;
-    const order = cls ? cls.order : classes.length;
+    const className = cls ?? UNKNOWN.name;
     const positionLabel = posByKey.get(v.position) ?? '-';
     const member = memberMap.get(v.user_id);
     return {
-      order,
       userId: String(v.user_id),
       discordName: v.name,
       ign: member?.ign || '-',
@@ -74,8 +74,6 @@ export function buildEventSheetValues(event, votes, memberMap, classes = CLASSES
       dataClass: member?.className || '-',
     };
   });
-
-  rows.sort((a, b) => a.order - b.order || a.discordName.localeCompare(b.discordName, 'vi'));
 
   return [
     [
