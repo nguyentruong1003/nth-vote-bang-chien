@@ -110,9 +110,6 @@ export function openDb(file = './data/bot.db') {
     listDueToClose: db.prepare('SELECT * FROM events WHERE closed = 0 AND start_ts <= ?'),
     listReminderEvents: db.prepare("SELECT * FROM events WHERE closed = 0 AND event_type IN ('bang-chien', 'scrim')"),
     hasOpenEventType: db.prepare('SELECT 1 FROM events WHERE guild_id = ? AND event_type = ? AND closed = 0 LIMIT 1'),
-    listDueToDelete: db.prepare(
-      'SELECT * FROM events WHERE message_id IS NOT NULL AND start_ts + ? <= ?',
-    ),
     deleteExpiredClosed: db.prepare(
       'DELETE FROM events WHERE closed = 1 AND COALESCE(closed_at, start_ts) + ? <= ?',
     ),
@@ -199,7 +196,6 @@ export function openDb(file = './data/bot.db') {
     hasReminderAttempt: (eventId, day, userId) => Boolean(q.hasReminderAttempt.get(eventId, day, userId)),
     markReminderAttempt: (eventId, day, userId, at = Math.floor(Date.now() / 1000)) =>
       q.markReminderAttempt.run(eventId, day, userId, at),
-    listDueToDelete: (nowSec, delaySec) => q.listDueToDelete.all(delaySec, nowSec),
     deleteExpiredClosed: (nowSec, retentionSec) => q.deleteExpiredClosed.run(retentionSec, nowSec).changes,
 
     upsertVote({ eventId, userId, status, classKey = null, position = null, name }) {
