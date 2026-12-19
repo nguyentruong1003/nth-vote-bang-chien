@@ -89,7 +89,10 @@ function build(
   const spacer = () => ({ name: '\u200b', value: '\u200b', inline: false });
 
   const ts = event.start_ts;
-  const voteCloseTs = ts - VOTE_CLOSE_BEFORE_START_SEC;
+  const closeLeadSec = ['bang-chien', 'scrim'].includes(event.event_type)
+    ? VOTE_CLOSE_BEFORE_START_SEC
+    : 0;
+  const voteCloseTs = ts - closeLeadSec;
   const fields = [
     {
       name: '📅 Thời gian',

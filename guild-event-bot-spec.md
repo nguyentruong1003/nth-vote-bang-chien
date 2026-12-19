@@ -22,7 +22,7 @@ Bot Discord để đăng ký tham gia sự kiện của bang hội, kiểu Raid-
 | 7 | Nhóm Tank/DPS/Healer | Gán theo class: Thiết Y = Tank, Tố Vấn = Healer, các class còn lại = DPS |
 | 8 | Nhiều sự kiện cùng lúc | Có. Mỗi sự kiện là một lệnh và một tin nhắn riêng |
 | 9 | Sửa & Xóa sự kiện | Có (`/event edit`, `/event delete` hỗ trợ xóa 1 hoặc xóa tất cả + reset ID về `#1`) |
-| 10 | Tự động đóng & dọn | Tự đóng vote tại `start_ts - 24 giờ`; giữ tin nhắn vote trên Discord; tự xóa bản ghi DB sau khi đóng 14 ngày |
+| 10 | Tự động đóng & dọn | Bang chiến/Scrim đóng tại `start_ts - 24 giờ`; sự kiện khác đóng tại `start_ts`. Tin nhắn được giữ trên Discord; bản ghi DB xóa sau 14 ngày |
 | 11 | Đồng bộ danh sách | Đồng bộ kết quả vote real-time lên Google Sheets; danh sách thành viên đọc từ tab `Data` |
 | 12 | Nhắc người chưa vote | Bang chiến được nhắc thứ 2–6, Scrim thứ 2–4 lúc 19:00 giờ Việt Nam; tối đa một DM/người/sự kiện/ngày và dừng từ 24 giờ trước giờ sự kiện |
 | 13 | Sự kiện định kỳ | Mỗi server chỉ có một Bang chiến và một Scrim chưa đóng; muốn tạo trùng loại phải đóng event trước hoặc chọn sự kiện khác |
@@ -44,7 +44,7 @@ Bot Discord để đăng ký tham gia sự kiện của bang hội, kiểu Raid-
 - Dữ liệu lưu trong một file SQLite (`better-sqlite3`, chế độ WAL).
 - Trạng thái nằm hoàn toàn trong DB và trong `customId` của nút, nên khởi động lại bot thì các nút cũ vẫn hoạt động.
 - Tin nhắn sự kiện luôn được dựng lại từ DB mỗi lần có thay đổi, không chắp vá nội dung cũ.
-- Vòng lặp nền (`scheduler.js`) chạy mỗi 30 giây để nhắc vote lúc 19:00 giờ Việt Nam, đóng vote 24 giờ trước giờ bắt đầu và dọn dữ liệu sự kiện đã đóng quá 14 ngày. Khi bot khởi động, tin vote đang mở được dựng lại để áp dụng giao diện hiện tại. Tin nhắn vote được giữ lại trên Discord.
+- Vòng lặp nền (`scheduler.js`) chạy mỗi 30 giây để nhắc vote lúc 19:00 giờ Việt Nam, đóng Bang chiến/Scrim 24 giờ trước giờ bắt đầu, đóng sự kiện khác đúng giờ bắt đầu và dọn dữ liệu đã đóng quá 14 ngày. Khi bot khởi động, tin vote đang mở được dựng lại để áp dụng giao diện hiện tại. Tin nhắn vote được giữ lại trên Discord.
 
 ### Cấu trúc thư mục
 
@@ -65,7 +65,7 @@ guild-bot/
 │  ├─ reminder-message.js   Dựng nội dung DM nhắc vote theo loại Bang chiến / Scrim
 │  ├─ vote.js               Xử lý nút bấm và menu chọn class khi người dùng có nhiều role
 │  ├─ export.js             Tải Google Sheet CSV, parse và xuất CSV danh sách tham gia
-│  ├─ scheduler.js          Nhắc vote, đóng vote trước giờ sự kiện 24h, tự xóa DB sau 14 ngày
+│  ├─ scheduler.js          Nhắc vote, tự đóng theo loại sự kiện, tự xóa DB sau 14 ngày
 │  └─ commands/
 │     ├─ event.js           Định nghĩa và xử lý /event create | edit | close | export | delete
 │     └─ help.js            Định nghĩa và xử lý /help
@@ -162,7 +162,7 @@ Nút có `customId = ev:<eventId>:<hành động>` (`join`, `tentative`, `absent
 
 1. Tiêu đề sự kiện (thêm `🔒 (đã đóng)` nếu đã đóng).
 2. Mô tả (`description`): dòng `🔒 *Thay đổi vui lòng nhắn tin tại <#REPORT_CHANNEL_ID>.*` (khi đóng, ở trên cùng) + `event.note` (nếu có).
-3. Hàng 1: `📅 Thời gian` (`<t:start_ts:D>\n<t:start_ts:t>`) | `⏳ Còn lại` đếm đến giờ đóng vote (`<t:start_ts - 24h:R>`); khi đã đóng hiện `🔒 Vote đã đóng`.
+3. Hàng 1: `📅 Thời gian` (`<t:start_ts:D>\n<t:start_ts:t>`) | `⏳ Còn lại` đếm đến giờ đóng vote: Bang chiến/Scrim dùng `<t:start_ts - 24h:R>`, sự kiện khác dùng `<t:start_ts:R>`; khi đã đóng hiện `🔒 Vote đã đóng`.
 4. Khoảng trống.
 5. `👥 Tham gia (N)` (`inline: false`).
 6. Hàng thống kê: `🛡️ Tank` | `⚔️ DPS` | `💚 Healer`.
@@ -181,5 +181,5 @@ Nút có `customId = ev:<eventId>:<hành động>` (`join`, `tentative`, `absent
 
 Kiểm tra mỗi **30 giây**:
 1. Trong cửa sổ 19:00–19:10 giờ Việt Nam, gửi tối đa một DM mỗi người cho mỗi sự kiện mỗi ngày; Bang chiến vào thứ 2–6, Scrim vào thứ 2–4. Nếu có cả hai sự kiện, người chưa vote cả hai nhận một DM riêng cho từng sự kiện. Chỉ sự kiện còn ít nhất 24 giờ mới được nhắc. Danh sách Discord ID lấy từ `Data!E4:E`; người đã có bất kỳ trạng thái vote nào ở một sự kiện sẽ không nhận nhắc cho sự kiện đó. DM dẫn tới kênh vote.
-2. Sự kiện đang mở có `start_ts - 24 giờ <= now`: tự đóng, khóa nút và cập nhật tin nhắn; tin nhắn vẫn còn trên Discord.
+2. Bang chiến/Scrim đang mở có `start_ts - 24 giờ <= now`: tự đóng. Sự kiện khác tự đóng khi `start_ts <= now`. Khi đóng, khóa nút và cập nhật tin nhắn; tin nhắn vẫn còn trên Discord.
 3. Sự kiện đã đóng có `COALESCE(closed_at, start_ts) + 14 ngày <= now`: xóa bản ghi khỏi DB.

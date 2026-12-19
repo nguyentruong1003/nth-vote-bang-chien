@@ -19,7 +19,9 @@ Bot Discord đăng ký sự kiện kiểu Raid-Helper: mỗi sự kiện là m�
 - Phân class theo role: duyệt danh sách trong `config.js` từ trên xuống, lấy role đầu tiên khớp. Role không liên quan bị bỏ qua.
 - Người không có role nào trong danh sách: vào nhóm **Lưu phái chưa xác định**, không tính vào Tank/DPS/Healer.
 - Tự động hóa:
-  - Trước giờ bắt đầu **24 tiếng**: vote **tự động đóng**, khóa các nút và cập nhật tin nhắn.
+  - Bang chiến và Scrim: vote tự động đóng trước giờ bắt đầu **24 tiếng**.
+  - Sự kiện khác (opt3): vote tự động đóng đúng giờ bắt đầu.
+  - Khi đóng, bot khóa các nút và cập nhật tin nhắn.
   - Sau khi đóng **14 ngày**: dữ liệu sự kiện tự động xóa khỏi DB.
 - Dữ liệu lưu bằng SQLite, khởi động lại bot các nút cũ vẫn hoạt động.
 

@@ -61,7 +61,15 @@ async function remindUnvotedMembers(client, db, nowSec) {
 export async function runScheduledTasks(client, db, nowSec = Math.floor(Date.now() / 1000)) {
   await remindUnvotedMembers(client, db, nowSec);
 
-  for (const event of db.listDueToClose(nowSec + VOTE_CLOSE_BEFORE_START_SEC)) {
+  const earlyCloseTypes = new Set(['bang-chien', 'scrim']);
+  const dueEvents = [
+    ...db.listDueToClose(nowSec + VOTE_CLOSE_BEFORE_START_SEC)
+      .filter((event) => earlyCloseTypes.has(event.event_type)),
+    ...db.listDueToClose(nowSec)
+      .filter((event) => !earlyCloseTypes.has(event.event_type)),
+  ];
+
+  for (const event of dueEvents) {
     db.closeEvent(event.id);
     scheduleSheetSync(db, event.id);
     await refreshEventMessage(client, db, event.id);
@@ -71,7 +79,8 @@ export async function runScheduledTasks(client, db, nowSec = Math.floor(Date.now
 }
 
 /**
- * Bắt đầu vòng lặp đóng vote 24 giờ trước giờ sự kiện và dọn dữ liệu cũ.
+ * Đóng Bang chiến/Scrim trước giờ sự kiện 24 giờ, loại tự do đúng giờ bắt đầu,
+ * rồi dọn dữ liệu cũ.
  * Trả về hàm dừng timer khi tắt bot.
  */
 export function startScheduler(client, db) {

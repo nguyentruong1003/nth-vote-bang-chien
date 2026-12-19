@@ -42,7 +42,9 @@ export async function execute(i) {
         name: '⏱️ Tự động & Google Sheets:',
         value: [
           '• Kết quả đăng ký tự động đồng bộ real-time lên Google Sheet (gom sau 2–3 giây).',
-          '• Trước giờ bắt đầu **24 tiếng**: vote **tự động đóng**, khóa nút và cập nhật tin nhắn.',
+          '• Bang chiến và Scrim: vote tự động đóng trước giờ bắt đầu **24 tiếng**.',
+          '• Sự kiện khác (opt3): vote tự động đóng đúng giờ bắt đầu.',
+          '• Khi đóng, bot khóa nút và cập nhật tin nhắn.',
           '• Sau khi đóng **14 ngày**: dữ liệu sự kiện tự động xóa khỏi hệ thống.',
         ].join('\n'),
       },
