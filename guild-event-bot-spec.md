@@ -44,7 +44,7 @@ Bot Discord để đăng ký tham gia sự kiện của bang hội, kiểu Raid-
 - Dữ liệu lưu trong một file SQLite (`better-sqlite3`, chế độ WAL).
 - Trạng thái nằm hoàn toàn trong DB và trong `customId` của nút, nên khởi động lại bot thì các nút cũ vẫn hoạt động.
 - Tin nhắn sự kiện luôn được dựng lại từ DB mỗi lần có thay đổi, không chắp vá nội dung cũ.
-- Vòng lặp nền (`scheduler.js`) chạy mỗi 30 giây để nhắc vote lúc 19:00 giờ Việt Nam, đóng vote 24 giờ trước giờ bắt đầu và dọn dữ liệu sự kiện đã đóng quá 14 ngày. Tin nhắn vote được giữ lại trên Discord.
+- Vòng lặp nền (`scheduler.js`) chạy mỗi 30 giây để nhắc vote lúc 19:00 giờ Việt Nam, đóng vote 24 giờ trước giờ bắt đầu và dọn dữ liệu sự kiện đã đóng quá 14 ngày. Khi bot khởi động, tin vote đang mở được dựng lại để áp dụng giao diện hiện tại. Tin nhắn vote được giữ lại trên Discord.
 
 ### Cấu trúc thư mục
 
@@ -164,7 +164,7 @@ Nút có `customId = ev:<eventId>:<hành động>` (`join`, `tentative`, `absent
 
 1. Tiêu đề sự kiện (thêm `🔒 (đã đóng)` nếu đã đóng).
 2. Mô tả (`description`): dòng `🔒 *Thay đổi vui lòng nhắn tin tại <#REPORT_CHANNEL_ID>.*` (khi đóng, ở trên cùng) + `event.note` (nếu có).
-3. Hàng 1: `📅 Thời gian` (`<t:ts:D>\n<t:ts:t>`) | `⏳ Còn lại` (`<t:ts:R>`).
+3. Hàng 1: `📅 Thời gian` (`<t:start_ts:D>\n<t:start_ts:t>`) | `⏳ Còn lại` đếm đến giờ đóng vote (`<t:start_ts - 24h:R>`); khi đã đóng hiện `🔒 Vote đã đóng`.
 4. Khoảng trống.
 5. `👥 Tham gia (N)` (`inline: false`).
 6. Hàng thống kê: `🛡️ Tank` | `⚔️ DPS` | `💚 Healer`.

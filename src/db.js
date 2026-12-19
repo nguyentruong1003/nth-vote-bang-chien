@@ -108,6 +108,7 @@ export function openDb(file = './data/bot.db') {
       'SELECT * FROM events WHERE guild_id = ? AND closed = 0 ORDER BY start_ts DESC LIMIT ?',
     ),
     listDueToClose: db.prepare('SELECT * FROM events WHERE closed = 0 AND start_ts <= ?'),
+    listOpenEventMessages: db.prepare('SELECT * FROM events WHERE closed = 0 AND message_id IS NOT NULL'),
     listReminderEvents: db.prepare("SELECT * FROM events WHERE closed = 0 AND event_type IN ('bang-chien', 'scrim')"),
     hasOpenEventType: db.prepare('SELECT 1 FROM events WHERE guild_id = ? AND event_type = ? AND closed = 0 LIMIT 1'),
     deleteExpiredClosed: db.prepare(
@@ -191,6 +192,7 @@ export function openDb(file = './data/bot.db') {
       return (onlyOpen ? q.listOpen : q.listAll).all(guildId, limit);
     },
     listDueToClose: (nowSec) => q.listDueToClose.all(nowSec),
+    listOpenEventMessages: () => q.listOpenEventMessages.all(),
     listReminderEvents: () => q.listReminderEvents.all(),
     hasOpenEventType: (guildId, eventType) => Boolean(q.hasOpenEventType.get(guildId, eventType)),
     hasReminderAttempt: (eventId, day, userId) => Boolean(q.hasReminderAttempt.get(eventId, day, userId)),

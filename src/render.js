@@ -5,7 +5,7 @@ import {
   EmbedBuilder,
   escapeMarkdown,
 } from 'discord.js';
-import { CLASSES, GROUPS, UNKNOWN } from '../config.js';
+import { CLASSES, GROUPS, UNKNOWN, VOTE_CLOSE_BEFORE_START_SEC } from '../config.js';
 
 const COLOR_OPEN = 0xe74c3c;
 const COLOR_CLOSED = 0x7f8c8d;
@@ -89,13 +89,18 @@ function build(
   const spacer = () => ({ name: '\u200b', value: '\u200b', inline: false });
 
   const ts = event.start_ts;
+  const voteCloseTs = ts - VOTE_CLOSE_BEFORE_START_SEC;
   const fields = [
     {
       name: '📅 Thời gian',
       value: `<t:${ts}:D>\n<t:${ts}:t>`,
       inline: true,
     },
-    { name: '⏳ Còn lại', value: `<t:${ts}:R>`, inline: true },
+    {
+      name: '⏳ Còn lại',
+      value: closed ? '🔒 Vote đã đóng' : `<t:${voteCloseTs}:R>`,
+      inline: true,
+    },
     spacer(),
     {
       name: `👥 Tham gia (${joined.length})`,

@@ -1,9 +1,8 @@
 import { refreshEventMessage } from './refresh.js';
 import { fetchMemberMap, hasGoogleSheetConfig, scheduleSheetSync } from './sheets.js';
 import { buildReminderMessage } from './reminder-message.js';
-import { TZ_OFFSET_MINUTES } from '../config.js';
+import { TZ_OFFSET_MINUTES, VOTE_CLOSE_BEFORE_START_SEC } from '../config.js';
 
-export const AUTO_CLOSE_BEFORE_START_SEC = 24 * 60 * 60; // đóng vote 24 giờ trước giờ bắt đầu
 export const AUTO_PURGE_CLOSED_AFTER_SEC = 14 * 24 * 60 * 60; // 14 ngày sau khi đóng sự kiện
 const CHECK_INTERVAL_MS = 30_000; // kiểm tra mỗi 30 giây
 const REMINDER_CUTOFF_SEC = 24 * 60 * 60; // ngừng nhắc từ 1 ngày trước giờ sự kiện
@@ -62,7 +61,7 @@ async function remindUnvotedMembers(client, db, nowSec) {
 export async function runScheduledTasks(client, db, nowSec = Math.floor(Date.now() / 1000)) {
   await remindUnvotedMembers(client, db, nowSec);
 
-  for (const event of db.listDueToClose(nowSec + AUTO_CLOSE_BEFORE_START_SEC)) {
+  for (const event of db.listDueToClose(nowSec + VOTE_CLOSE_BEFORE_START_SEC)) {
     db.closeEvent(event.id);
     scheduleSheetSync(db, event.id);
     await refreshEventMessage(client, db, event.id);
@@ -77,11 +76,18 @@ export async function runScheduledTasks(client, db, nowSec = Math.floor(Date.now
  */
 export function startScheduler(client, db) {
   let running = false;
+  let refreshOpenMessagesAtStartup = true;
   const tick = async () => {
     if (running) return;
     running = true;
     try {
       await runScheduledTasks(client, db);
+      if (refreshOpenMessagesAtStartup) {
+        refreshOpenMessagesAtStartup = false;
+        for (const event of db.listOpenEventMessages()) {
+          await refreshEventMessage(client, db, event.id);
+        }
+      }
     } catch (err) {
       console.error('[scheduler]', err);
     } finally {

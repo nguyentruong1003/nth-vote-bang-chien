@@ -8,6 +8,7 @@ import 'dotenv/config';
 // Người xem vẫn thấy giờ theo máy của họ vì bot dùng timestamp của Discord.
 export const TZ_OFFSET_MINUTES = 7 * 60;
 export const TZ_LABEL = 'ICT';
+export const VOTE_CLOSE_BEFORE_START_SEC = 24 * 60 * 60;
 
 // Ba nhóm lớn hiển thị ở hàng thống kê (thứ tự hiển thị: Tank, DPS, Healer).
 export const GROUPS = {
