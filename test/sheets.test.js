@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { POSITIONS, UNKNOWN } from '../config.js';
+import { UNKNOWN } from '../config.js';
 import {
   buildEventSheetValues,
   extractSpreadsheetId,
@@ -43,7 +43,7 @@ test('parseMemberRows: đọc từ vùng A4:E (IGN, lưu phái, Discord ID)', ()
   });
 });
 
-test('buildEventSheetValues: dựng bảng 7 cột, có Discord ID ở B và Lưu phái (Data) ở G', () => {
+test('buildEventSheetValues: dựng bảng 6 cột theo thứ tự vote, không có cột vị trí', () => {
   const event = {
     id: 1,
     title: 'ĐĂNG KÍ BANG CHIẾN CUỐI TUẦN',
@@ -52,10 +52,10 @@ test('buildEventSheetValues: dựng bảng 7 cột, có Discord ID ở B và Lư
     note: 'Tập trung sớm',
   };
   const votes = [
-    { user_id: '222', name: 'Bob', status: 'join', class_key: 'thiet-y', position: 'thu' },
-    { user_id: '111', name: 'Alice', status: 'join', class_key: 'to-van', position: 'cong-tru' },
-    { user_id: '333', name: 'Charlie', status: 'join', class_key: 'unknown', position: 'tat-ca' },
-    { user_id: '444', name: 'Dave', status: 'absent', class_key: 'to-van', position: null },
+    { user_id: '222', name: 'Bob', status: 'join', class_key: 'thiet-y', position: 'thu', voted_at: 200 },
+    { user_id: '111', name: 'Alice', status: 'join', class_key: 'to-van', position: 'cong-tru', voted_at: 100 },
+    { user_id: '333', name: 'Charlie', status: 'join', class_key: 'unknown', position: 'tat-ca', voted_at: 300 },
+    { user_id: '444', name: 'Dave', status: 'absent', class_key: 'to-van', position: null, voted_at: 400 },
   ];
   const memberMap = new Map([
     ['111', { discordName: 'Alice', ign: 'IGN_Alice', className: 'Tố Vấn' }],
@@ -71,11 +71,10 @@ test('buildEventSheetValues: dựng bảng 7 cột, có Discord ID ở B và Lư
     'Tên Discord',
     'IGN',
     'Lưu phái đăng ký',
-    'Vị trí mong muốn',
     'Lưu phái (Data)',
   ]);
   assert.equal(values.length, 6);
-  assert.deepEqual(values[3], [1, '111', 'Alice', 'IGN_Alice', 'Tố Vấn', POSITIONS[0].label, 'Tố Vấn']);
-  assert.deepEqual(values[4], [2, '222', 'Bob', 'IGN_Bob', 'Thiết Y', POSITIONS[2].label, 'Cửu Linh']);
-  assert.deepEqual(values[5], [3, '333', 'Charlie', '-', UNKNOWN.name, POSITIONS[3].label, '-']);
+  assert.deepEqual(values[3], [1, '111', 'Alice', 'IGN_Alice', 'Tố Vấn', 'Tố Vấn']);
+  assert.deepEqual(values[4], [2, '222', 'Bob', 'IGN_Bob', 'Thiết Y', 'Cửu Linh']);
+  assert.deepEqual(values[5], [3, '333', 'Charlie', '-', UNKNOWN.name, '-']);
 });

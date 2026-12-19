@@ -1,13 +1,13 @@
 # Guild Event Bot — Tài liệu đặc tả (SPEC)
 
 Phiên bản: 1.1 · Ngày: 08/12/2026
-Trạng thái: đã cập nhật tính năng vote vị trí, đồng bộ Google Sheets, nhắc DM người chưa vote, tự động đóng vote và lệnh `/help`.
+Trạng thái: đã cập nhật luồng chọn phái, đồng bộ Google Sheets, nhắc DM người chưa vote, tự động đóng vote và lệnh `/help`.
 
 ---
 
 ## 1. Mục đích
 
-Bot Discord để đăng ký tham gia sự kiện của bang hội, kiểu Raid-Helper. Mỗi sự kiện là một tin nhắn có nút bấm. Bot tự xếp người tham gia vào lưu phái (class) theo **role Discord** của họ, cho phép chọn **vị trí mong muốn**, thống kê Tank / DPS / Healer, tự động đóng vote trước giờ sự kiện và đồng bộ Google Sheets.
+Bot Discord để đăng ký tham gia sự kiện của bang hội, kiểu Raid-Helper. Mỗi sự kiện là một tin nhắn có nút bấm. Bot tự xếp người tham gia vào lưu phái (class) theo **role Discord** của họ, thống kê Tank / DPS / Healer, tự động đóng vote trước giờ sự kiện và đồng bộ Google Sheets.
 
 ## 2. Các quyết định đã chốt
 
@@ -16,7 +16,7 @@ Bot Discord để đăng ký tham gia sự kiện của bang hội, kiểu Raid-
 | 1 | Loại vote | Chọn **một** trạng thái (`Tham gia`, `Chưa biết`, `Vắng mặt`); chọn cái khác thì cái cũ mất |
 | 2 | Tính công khai | Công khai: ai xem được kênh đăng sự kiện thì xem được danh sách |
 | 3 | Người có nhiều role | Lấy role **đầu tiên khớp** theo thứ tự trong `config.js`. Nếu có từ 2 class trở lên (khi bấm **Tham gia**) thì hiện menu cho người dùng chọn |
-| 4 | Chọn vị trí mong muốn | Khi bấm **Tham gia**, người dùng chọn 1 trong 4 vị trí (`Công Trụ`, `Công bảo tiêu`, `Thủ`, `Tất cả vị trí`) kèm lời nhắc điều phối |
+| 4 | Chọn vị trí | Không hỏi chọn vị trí khi vote; trạng thái tham gia được lưu ngay sau khi xác định phái |
 | 5 | Chưa biết & Vắng mặt | Lưu thẳng không hỏi lưu phái hay vị trí; không hiển thị icon lưu phái trên embed |
 | 6 | Người không có role nào khớp | Vào nhóm **"Lưu phái chưa xác định"**, không tính vào Tank/DPS/Healer |
 | 7 | Nhóm Tank/DPS/Healer | Gán theo class: Thiết Y = Tank, Tố Vấn = Healer, các class còn lại = DPS |
@@ -50,7 +50,7 @@ Bot Discord để đăng ký tham gia sự kiện của bang hội, kiểu Raid-
 
 ```
 guild-bot/
-├─ config.js                Cấu hình: múi giờ, nhóm, danh sách class (đọc ID & emoji từ .env), vị trí
+├─ config.js                Cấu hình múi giờ, nhóm và danh sách class (đọc ID & emoji từ .env)
 ├─ .env / .env.example      Token, ID kênh, Google Sheet URL, Role ID & Emoji của các lưu phái
 ├─ package.json
 ├─ README.md                Hướng dẫn cài đặt, deploy EC2 và cách dùng
@@ -63,7 +63,7 @@ guild-bot/
 │  ├─ render.js             Dựng embed và nút bấm của sự kiện
 │  ├─ refresh.js            Sửa lại tin nhắn sự kiện trên Discord từ dữ liệu trong DB
 │  ├─ reminder-message.js   Dựng nội dung DM nhắc vote theo loại Bang chiến / Scrim
-│  ├─ vote.js               Xử lý nút bấm, menu chọn class và menu chọn vị trí
+│  ├─ vote.js               Xử lý nút bấm và menu chọn class khi người dùng có nhiều role
 │  ├─ export.js             Tải Google Sheet CSV, parse và xuất CSV danh sách tham gia
 │  ├─ scheduler.js          Nhắc vote, đóng vote trước giờ sự kiện 24h, tự xóa DB sau 14 ngày
 │  └─ commands/
@@ -80,7 +80,6 @@ guild-bot/
 - `GROUPS`: ba nhóm `tank`, `dps`, `healer` kèm emoji và nhãn.
 - `CLASSES`: mảng các class. **Thứ tự trong mảng là độ ưu tiên khi xếp class và thứ tự hiển thị các cột.** Các dòng vote trong Google Sheets được xếp theo `voted_at` tăng dần, không theo class. `roleId` và `emoji` đọc từ `.env` (`ROLE_*`, `EMOJI_*`).
 - `UNKNOWN`: nhóm `"Lưu phái chưa xác định"` (key `unknown`).
-- `POSITIONS`: danh sách 4 vị trí mong muốn (`Công Trụ`, `Công bảo tiêu`, `Thủ`, `Tất cả vị trí`).
 - `validateConfig()`: kiểm tra trùng key, trùng role, group sai, role ID chưa hợp lệ, tối đa 15 class. Bot in cảnh báo khi khởi động.
 
 ### 5.2 `.env`
@@ -117,7 +116,7 @@ votes
   user_id TEXT
   status TEXT       -- join | tentative | absent
   class_key TEXT    -- key class, 'unknown', hoặc null
-  position TEXT     -- cong-tru | cong-bao-tieu | thu | tat-ca | null
+  position TEXT     -- legacy field; new votes leave this null
   name TEXT         -- tên hiển thị tại lúc bấm
   voted_at INTEGER  -- mili giây
   PRIMARY KEY (event_id, user_id)
@@ -155,10 +154,9 @@ Nút có `customId = ev:<eventId>:<hành động>` (`join`, `tentative`, `absent
 1. Kiểm tra sự kiện: không tồn tại / đã đóng / thuộc server khác → báo lỗi ẩn và dừng.
 2. **Chưa biết (`tentative`) & Vắng mặt (`absent`)**: không hỏi menu, lưu ngay (`position = null`) và cập nhật tin nhắn sự kiện.
 3. **Tham gia (`join`)**:
-   - Nếu có từ 2 class khớp trở lên: hiện menu chọn class (`evsel:<id>:join`), chọn xong chuyển tiếp sang menu chọn vị trí (`evpos:<id>:join:<classKey>`).
-   - Nếu có 0 hoặc 1 class khớp: hiện thẳng menu chọn vị trí (`evpos:<id>:join:<classKey>`).
-   - Kèm lời nhắc hoa mỹ về việc có thể được Ban Chỉ Huy điều phối sang vị trí khác.
-   - Chọn vị trí xong mới lưu DB, xác nhận ẩn và gọi `refreshEventMessage`.
+   - Nếu có từ 2 class khớp trở lên: hiện menu chọn class (`evsel:<id>:join`); chọn xong lưu vote.
+   - Nếu có 0 hoặc 1 class khớp: lưu vote ngay, dùng class phù hợp hoặc `Lưu phái chưa xác định`.
+   - Vote `Tham gia` mới được lưu với `position = null`; các vị trí cũ trong DB được giữ lại cho dữ liệu lịch sử.
 
 ## 9. Bố cục hiển thị (embed)
 

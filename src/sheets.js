@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { CLASSES, POSITIONS, UNKNOWN } from '../config.js';
+import { CLASSES, UNKNOWN } from '../config.js';
 import { formatEventTime } from './time.js';
 
 const SYNC_DEBOUNCE_MS = 2500;
@@ -50,12 +50,11 @@ export function parseMemberRows(rows) {
 }
 
 /**
- * Dựng toàn bộ dữ liệu bảng 7 cột để ghi lên tab Google Sheet của một sự kiện:
- * A: STT | B: Discord ID | C: Tên Discord | D: IGN | E: Lưu phái đăng ký | F: Vị trí mong muốn | G: Lưu phái (Data)
+ * Dựng toàn bộ dữ liệu bảng 6 cột để ghi lên tab Google Sheet của một sự kiện:
+ * A: STT | B: Discord ID | C: Tên Discord | D: IGN | E: Lưu phái đăng ký | F: Lưu phái (Data)
  */
 export function buildEventSheetValues(event, votes, memberMap, classes = CLASSES) {
   const classByKey = new Map(classes.map((c) => [c.key, c.name]));
-  const posByKey = new Map(POSITIONS.map((p) => [p.key, p.label]));
   const joined = votes
     .filter((v) => v.status === 'join')
     .sort((a, b) => Number(a.voted_at ?? 0) - Number(b.voted_at ?? 0));
@@ -63,14 +62,12 @@ export function buildEventSheetValues(event, votes, memberMap, classes = CLASSES
   const rows = joined.map((v) => {
     const cls = classByKey.get(v.class_key);
     const className = cls ?? UNKNOWN.name;
-    const positionLabel = posByKey.get(v.position) ?? '-';
     const member = memberMap.get(v.user_id);
     return {
       userId: String(v.user_id),
       discordName: v.name,
       ign: member?.ign || '-',
       className,
-      positionLabel,
       dataClass: member?.className || '-',
     };
   });
@@ -89,7 +86,6 @@ export function buildEventSheetValues(event, votes, memberMap, classes = CLASSES
       'Tên Discord',
       'IGN',
       'Lưu phái đăng ký',
-      'Vị trí mong muốn',
       'Lưu phái (Data)',
     ],
     ...rows.map((r, idx) => [
@@ -98,7 +94,6 @@ export function buildEventSheetValues(event, votes, memberMap, classes = CLASSES
       r.discordName,
       r.ign,
       r.className,
-      r.positionLabel,
       r.dataClass,
     ]),
   ];

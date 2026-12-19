@@ -1,6 +1,6 @@
 # Guild Event Bot
 
-Bot Discord đăng ký sự kiện kiểu Raid-Helper: mỗi sự kiện là một tin nhắn có nút bấm, bot tự xếp người tham gia vào lưu phái theo **role Discord**, cho phép chọn **vị trí mong muốn**, thống kê Tank / DPS / Healer và đồng bộ Google Sheets.
+Bot Discord đăng ký sự kiện kiểu Raid-Helper: mỗi sự kiện là một tin nhắn có nút bấm, bot tự xếp người tham gia vào lưu phái theo **role Discord**, thống kê Tank / DPS / Healer và đồng bộ Google Sheets.
 
 ## Tính năng
 
@@ -14,7 +14,7 @@ Bot Discord đăng ký sự kiện kiểu Raid-Helper: mỗi sự kiện là m�
 - Nhắc riêng người chưa vote: **Bang chiến** từ thứ 2 đến thứ 6, **Scrim** từ thứ 2 đến thứ 4 lúc 19:00 giờ Việt Nam. Mỗi người nhận tối đa **1 DM cho mỗi sự kiện mỗi ngày**; nếu cùng lúc chưa vote cả hai loại thì nhận một tin riêng cho từng sự kiện. Dừng nhắc trước giờ sự kiện ít nhất 24 giờ. Sự kiện loại khác không gửi nhắc.
 - Kết quả được đồng bộ lên Google Sheets theo thứ tự thời gian vote; lưu phái không ảnh hưởng thứ tự dòng.
 - 3 nút: **Tham gia**, **Chưa biết**, **Vắng mặt**. Mỗi người chỉ có một trạng thái, bấm nút khác thì trạng thái cũ mất.
-  - **Tham gia**: nếu có từ 2 role lưu phái trở lên, bot hiện menu chọn lưu phái; sau đó hiện menu chọn **vị trí mong muốn** (`Công Trụ`, `Công bảo tiêu`, `Thủ`, `Tất cả vị trí`).
+  - **Tham gia**: nếu có từ 2 role lưu phái trở lên, bot hiện menu chọn lưu phái; nếu có 0 hoặc 1 role phù hợp, bot ghi nhận vote ngay.
   - **Chưa biết** và **Vắng mặt**: lưu thẳng không hỏi menu.
 - Phân class theo role: duyệt danh sách trong `config.js` từ trên xuống, lấy role đầu tiên khớp. Role không liên quan bị bỏ qua.
 - Người không có role nào trong danh sách: vào nhóm **Lưu phái chưa xác định**, không tính vào Tank/DPS/Healer.
@@ -63,7 +63,7 @@ Bật **Developer Mode**: User Settings → Advanced → Developer Mode.
    - Tab `Data`, từ dòng 4: cột B là Tên Discord, C là IGN, D là Lưu phái, E là Discord ID. Các giá trị mặc định tên tab kết quả là `Bang Chiến` và `Scrim 60v60`.
    - `ROLE_TO_VAN` … `ROLE_HUYEN_CO`: ID role Discord của 8 lưu phái
    - `EMOJI_TO_VAN` … `EMOJI_HUYEN_CO`: emoji tùy chỉnh dạng `<:ten_emoji:ID>` (để trống dùng emoji mặc định)
-2. Trong `config.js` có thể chỉnh thêm múi giờ (`TZ_OFFSET_MINUTES`), tên/thứ tự `CLASSES`, `POSITIONS`, `UNKNOWN`.
+2. Trong `config.js` có thể chỉnh thêm múi giờ (`TZ_OFFSET_MINUTES`), tên/thứ tự `CLASSES` và `UNKNOWN`.
    - **Thứ tự trong mảng `CLASSES` = độ ưu tiên** khi một người có nhiều role và thứ tự hiển thị các cột.
    - `group` quyết định class thuộc Tank, DPS hay Healer. Mặc định: Thiết Y = tank, Tố Vấn = healer, còn lại = dps.
 

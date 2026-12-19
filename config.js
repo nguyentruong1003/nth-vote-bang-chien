@@ -40,14 +40,6 @@ export const CLASSES = [
 // Người không có role nào ở trên sẽ vào nhóm này (không tính vào Tank/DPS/Healer).
 export const UNKNOWN = { key: 'unknown', name: 'Lưu phái chưa xác định', emoji: '⁉️' };
 
-// Các vị trí mong muốn khi đăng ký tham gia sự kiện.
-export const POSITIONS = [
-  { key: 'cong-tru', label: 'Công trụ', emoji: '🗼' },
-  { key: 'cong-bao-tieu', label: 'Bảo tiêu', emoji: '🚩' },
-  { key: 'thu', label: 'Thủ', emoji: '🛡️' },
-  { key: 'tat-ca', label: 'Tất cả vị trí', emoji: '⚔️' },
-];
-
 // Kiểm tra cấu hình, trả về danh sách vấn đề (mảng rỗng = ổn).
 export function validateConfig(classes = CLASSES) {
   const problems = [];

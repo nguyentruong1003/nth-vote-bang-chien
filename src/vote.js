@@ -3,7 +3,7 @@ import {
   MessageFlags,
   StringSelectMenuBuilder,
 } from 'discord.js';
-import { CLASSES, POSITIONS, UNKNOWN } from '../config.js';
+import { CLASSES, UNKNOWN } from '../config.js';
 import { refreshEventMessage } from './refresh.js';
 import { buildEventMessage, shouldShowNotVoted } from './render.js';
 import { getRoleIds, findClasses, getDisplayName, parseEmoji } from './roles.js';
@@ -23,9 +23,6 @@ const ACTION_TEXT = {
   absent: 'Vắng mặt',
 };
 
-const POSITION_NOTE =
-  '✨ *Nguyện vọng của bạn sẽ được đội ngũ Leader trân trọng ghi nhận. Tuy nhiên, tùy theo thế trận thực tế và sự điều phối chung của toàn bang, có thể bạn sẽ được sắp xếp sang một trọng trách khác phù hợp hơn — mong bạn luôn sẵn sàng đồng hành cùng anh em!*';
-
 function parseId(customId) {
   const [, idStr, action, extra] = customId.split(':');
   const id = Number(idStr);
@@ -41,23 +38,28 @@ function usableEvent(i, db, id) {
   return { event };
 }
 
-function buildPositionPayload(id, action, classKey) {
-  const menu = new StringSelectMenuBuilder()
-    .setCustomId(`evpos:${id}:${action}:${classKey}`)
-    .setPlaceholder('Chọn vị trí mong muốn')
-    .addOptions(
-      POSITIONS.map((p) => ({
-        label: p.label,
-        value: p.key,
-        emoji: parseEmoji(p.emoji),
-      })),
-    );
+async function recordJoinVote(i, db, id, classKey, fromClassMenu = false) {
   const cls = CLASSES.find((c) => c.key === classKey);
-  const classText = cls ? ` với lưu phái ${cls.emoji} **${cls.name}**` : ` (**${UNKNOWN.name}**)`;
-  return {
-    content: `Chọn vị trí mong muốn để đăng ký **${ACTION_TEXT[action]}**${classText}:\n${POSITION_NOTE}`,
-    components: [new ActionRowBuilder().addComponents(menu)],
-  };
+  const classText = cls
+    ? ` với lưu phái ${cls.emoji} **${cls.name}**`
+    : ` với **${UNKNOWN.name}**`;
+  const content = `✅ Đã ghi nhận **${ACTION_TEXT.join}**${classText}.`;
+
+  if (!fromClassMenu) await i.deferReply({ flags: EPHEMERAL });
+
+  db.upsertVote({
+    eventId: id,
+    userId: i.user.id,
+    status: 'join',
+    classKey,
+    position: null,
+    name: getDisplayName(i),
+  });
+  scheduleSheetSync(db, id);
+
+  if (fromClassMenu) await i.update({ content, components: [] });
+  await refreshEventMessage(i.client, db, id);
+  if (!fromClassMenu) return i.editReply(content);
 }
 
 /** Xử lý khi ai đó bấm một trong 3 nút Tham gia / Chưa biết / Vắng mặt. */
@@ -71,7 +73,7 @@ export async function handleButton(i, db) {
 
   const matches = findClasses(getRoleIds(i.member));
 
-  // Chưa biết và Vắng mặt thì không cần hỏi lưu phái hay vị trí, lưu luôn.
+  // Chưa biết và Vắng mặt thì không cần hỏi lưu phái, lưu luôn.
   if (action !== 'join') {
     const needFetch = shouldShowNotVoted(event) && hasGoogleSheetConfig();
     const shouldDefer = needFetch && !hasFreshMemberCache();
@@ -92,7 +94,7 @@ export async function handleButton(i, db) {
     return shouldDefer ? i.editReply(payload) : i.update(payload);
   }
 
-  // Có từ 2 class trở lên: hỏi chọn class trước, rồi sang bước chọn vị trí.
+  // Chỉ hỏi chọn phái khi người dùng có nhiều role phái phù hợp.
   if (matches.length > 1) {
     const menu = new StringSelectMenuBuilder()
       .setCustomId(`evsel:${id}:${action}`)
@@ -111,15 +113,14 @@ export async function handleButton(i, db) {
     });
   }
 
-  const classKey = matches[0]?.key ?? UNKNOWN.key;
-  return i.reply({ ...buildPositionPayload(id, action, classKey), flags: EPHEMERAL });
+  return recordJoinVote(i, db, id, matches[0]?.key ?? UNKNOWN.key);
 }
 
-/** Xử lý khi người dùng chọn class trong menu (trường hợp có nhiều class) -> chuyển sang chọn vị trí. */
+/** Chọn phái xong là ghi nhận vote, không yêu cầu chọn vị trí. */
 export async function handleSelect(i, db) {
   const parsed = parseId(i.customId);
   if (!parsed) return;
-  const { id, action } = parsed;
+  const { id } = parsed;
 
   const { error } = usableEvent(i, db, id);
   if (error) return i.update({ content: error, components: [] });
@@ -133,47 +134,13 @@ export async function handleSelect(i, db) {
     });
   }
 
-  return i.update(buildPositionPayload(id, action, chosen));
+  return recordJoinVote(i, db, id, chosen, true);
 }
 
-/** Xử lý khi người dùng chọn vị trí mong muốn -> lưu DB và cập nhật bảng sự kiện. */
-export async function handlePositionSelect(i, db) {
-  const parsed = parseId(i.customId);
-  if (!parsed || !parsed.extra) return;
-  const { id, action, extra: classKey } = parsed;
-
-  const { error } = usableEvent(i, db, id);
-  if (error) return i.update({ content: error, components: [] });
-
-  const posKey = i.values[0];
-  const pos = POSITIONS.find((p) => p.key === posKey);
-  if (!pos) return i.update({ content: '❌ Vị trí không hợp lệ.', components: [] });
-
-  if (classKey !== UNKNOWN.key) {
-    const matches = findClasses(getRoleIds(i.member));
-    if (!matches.some((c) => c.key === classKey)) {
-      return i.update({
-        content: '❌ Role của bạn đã thay đổi, hãy bấm lại nút trên sự kiện.',
-        components: [],
-      });
-    }
-  }
-
-  db.upsertVote({
-    eventId: id,
-    userId: i.user.id,
-    status: action,
-    classKey,
-    position: pos.key,
-    name: getDisplayName(i),
-  });
-  scheduleSheetSync(db, id);
-
-  const cls = CLASSES.find((c) => c.key === classKey);
-  const classText = cls ? ` với class ${cls.emoji} **${cls.name}**` : '';
-  await i.update({
-    content: `✅ Đã ghi nhận **${ACTION_TEXT[action]}**${classText} — vị trí ${pos.emoji} **${pos.label}**.\n${POSITION_NOTE}`,
+/** Kết thúc an toàn menu chọn vị trí cũ còn tồn tại sau khi bot được cập nhật. */
+export async function handlePositionSelect(i) {
+  return i.update({
+    content: 'Luồng vote đã được cập nhật. Hãy bấm lại nút trên sự kiện để đăng ký.',
     components: [],
   });
-  await refreshEventMessage(i.client, db, id);
 }
